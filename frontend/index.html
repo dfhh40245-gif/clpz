@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CLPZ — Turn long videos into clips worth posting</title>
-<meta name="description" content="CLPZ finds the moments in your video that hold up on their own, then captions, reframes, and hands you a real editor to finish the clip." />
+<meta name="description" content="CLPZ finds the moments in your video that hold up on their own, captions and reframes them for vertical, and exports clips ready to post — all on your device." />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -17,13 +17,13 @@
     --border:#222226;
     --border-strong:#3a3a40;
 
-    --ink:#ededed;
+    --ink:#f2f1ee;
     --ink-dim:#a0a0a8;
     --ink-faint:#6b6b73;
 
-    --accent:#f0a030;
-    --accent-ink:#0a0a0b;
-    --accent-soft:rgba(240,160,48,.13);
+    --accent:#e9e7e2;
+    --accent-ink:#131315;
+    --accent-soft:rgba(255,255,255,.07);
 
     --r-sm:6px; --r-md:8px; --r-lg:12px; --r-xl:16px;
     --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px;
@@ -234,17 +234,20 @@
   .editor-tool.active{ color:var(--accent); background:var(--accent-soft); }
   .editor-tool.active .ico{ border-color:var(--accent); }
   .editor-canvas{
-    aspect-ratio:16/8.2; background:linear-gradient(160deg,#252220,#141311 70%);
+    aspect-ratio:16/8.2; background:linear-gradient(160deg,#1d1e1f,#101112 70%);
     display:flex; align-items:center; justify-content:center; position:relative;
   }
   .editor-canvas .frame{ width:38%; aspect-ratio:9/16; border:1px solid var(--border-strong); border-radius:10px; background:rgba(0,0,0,.25); }
-  .editor-tracks{ padding:var(--s4); display:flex; flex-direction:column; gap:6px; }
-  .track{ display:flex; align-items:center; gap:var(--s3); }
-  .track .track-label{ width:58px; font-size:10.5px; color:var(--ink-faint); flex-shrink:0; }
-  .track .track-lane{ flex:1; height:16px; background:var(--panel-raised); border-radius:4px; position:relative; overflow:hidden; }
-  .track .clip-block{ position:absolute; top:0; bottom:0; background:var(--border-strong); border-radius:4px; }
-  .track.captions .clip-block{ background:var(--accent-soft); border:1px solid rgba(239,169,58,.4); }
-  .playhead{ position:absolute; top:-2px; bottom:-2px; width:1.5px; background:var(--accent); }
+  .editor-canvas-tall{ aspect-ratio:16/9.4; }
+  .mock-caption{ position:absolute; bottom:14%; left:0; right:0; text-align:center; font-size:15px; font-weight:700; color:var(--ink); text-transform:uppercase; letter-spacing:.02em; }
+  .mock-caption b{ color:var(--accent-ink); background:var(--accent); padding:0 5px; border-radius:4px; }
+  .mock-controls{ padding:var(--s4); display:flex; flex-direction:column; gap:10px; border-top:1px solid var(--border); }
+  .mock-row{ display:flex; align-items:center; gap:var(--s3); }
+  .mock-row .track-label{ width:58px; font-size:10.5px; color:var(--ink-faint); flex-shrink:0; }
+  .mock-chips{ display:flex; gap:6px; flex-wrap:wrap; }
+  .chip{ font-size:11px; padding:3px 10px; border-radius:9999px; border:1px solid var(--border-strong); color:var(--ink-dim); }
+  .chip.active{ color:var(--accent-ink); background:var(--accent); border-color:var(--accent); }
+  .mock-words{ flex:1; font-size:11.5px; color:var(--ink-dim); background:var(--panel-raised); border:1px solid var(--border); border-radius:6px; padding:6px 10px; }
 
   /* captions phone (reused component, larger) */
   .phone-lg{ width:220px; }
@@ -328,7 +331,7 @@
     <div class="nav-links">
       <a href="#features">Features</a>
       <a href="#how-it-works">How it Works</a>
-      <a href="#editor">Editor</a>
+      <a href="#editor">Captions</a>
       <a href="#pricing">Pricing</a>
     </div>
     <div class="nav-auth">
@@ -340,7 +343,7 @@
   <div class="mobile-menu" id="mobileMenu">
     <a href="#features">Features</a>
     <a href="#how-it-works">How it Works</a>
-    <a href="#editor">Editor</a>
+    <a href="#editor">Captions</a>
     <a href="#pricing">Pricing</a>
     <a href="auth.html?mode=login">Log in</a>
     <a href="auth.html?mode=signup" class="btn btn-primary">Sign up</a>
@@ -403,8 +406,8 @@
       </div>
       <div class="workflow-step">
         <div class="num mono">03</div>
-        <h3>Edit</h3>
-        <p>Trim, caption, reframe, and adjust — all in one editor.</p>
+        <h3>Customize captions</h3>
+        <p>Pick a caption style, fix any misheard words, and preview it on the clip.</p>
       </div>
       <div class="workflow-step">
         <div class="num mono">04</div>
@@ -459,36 +462,35 @@
 <section class="section" id="editor">
   <div class="wrap">
     <div class="section-head reveal">
-      <div class="eyebrow">Editor</div>
-      <h2>Finish the clip without opening another app.</h2>
-      <p>Every clip opens straight into a real editor — trim and split, adjust captions, add text and overlays, tweak audio and speed, fix the crop. Undo and redo like you'd expect.</p>
+      <div class="eyebrow">Caption customization</div>
+      <h2>Make each caption yours.</h2>
+      <p>Every clip comes with word-timed captions you can tune before export — choose a preset, adjust font, size, color, and position, and correct any word the transcriber misheard. Your corrections carry into the burned-in captions exactly.</p>
     </div>
     <div class="feature-row reveal">
       <div class="feature-visual editor-mock">
         <div class="editor-toolbar">
-          <div class="editor-tool active"><div class="ico"></div>Trim</div>
-          <div class="editor-tool"><div class="ico"></div>Split</div>
+          <div class="editor-tool active"><div class="ico"></div>Captions</div>
+          <div class="editor-tool"><div class="ico"></div>Trim</div>
           <div class="editor-tool"><div class="ico"></div>Text</div>
-          <div class="editor-tool"><div class="ico"></div>Audio</div>
-          <div class="editor-tool"><div class="ico"></div>Crop</div>
           <div class="editor-tool"><div class="ico"></div>Speed</div>
         </div>
-        <div class="editor-canvas"><div class="frame"></div></div>
-        <div class="editor-tracks">
-          <div class="track"><span class="track-label">Video</span><div class="track-lane"><div class="clip-block" style="left:0;right:0;background:var(--border-strong)"></div><div class="playhead" style="left:38%"></div></div></div>
-          <div class="track captions"><span class="track-label">Captions</span><div class="track-lane"><div class="clip-block" style="left:6%;right:10%"></div><div class="playhead" style="left:38%"></div></div></div>
-          <div class="track"><span class="track-label">Text</span><div class="track-lane"><div class="clip-block" style="left:14%;right:60%"></div><div class="playhead" style="left:38%"></div></div></div>
-          <div class="track"><span class="track-label">Audio</span><div class="track-lane"><div class="clip-block" style="left:0;right:0;background:var(--border-strong);opacity:.6"></div><div class="playhead" style="left:38%"></div></div></div>
+        <div class="editor-canvas editor-canvas-tall">
+          <div class="frame"></div>
+          <p class="mock-caption">this <b>changed</b> everything</p>
+        </div>
+        <div class="mock-controls">
+          <div class="mock-row"><span class="track-label">Preset</span><div class="mock-chips"><span class="chip active">Clean</span><span class="chip">Bold</span><span class="chip">Minimal</span><span class="chip">Boxed</span></div></div>
+          <div class="mock-row"><span class="track-label">Words</span><div class="mock-words">fix any word before export</div></div>
         </div>
       </div>
       <div>
         <ul class="cap-list">
-          <li>Trim &amp; split on the timeline</li>
-          <li>Word-level caption editing</li>
-          <li>Text, overlays &amp; positioning</li>
-          <li>Audio levels &amp; playback speed</li>
-          <li>Crop &amp; reframe for 9:16</li>
-          <li>Undo / redo, always</li>
+          <li>Seven caption presets, one click each</li>
+          <li>Correct any misheard word before export</li>
+          <li>Font, size, color &amp; position controls</li>
+          <li>Live preview — no waiting on re-renders</li>
+          <li>Timings stay locked while you edit text</li>
+          <li>RTL-safe for Arabic, Urdu &amp; more</li>
         </ul>
       </div>
     </div>
@@ -513,7 +515,7 @@
         <ul class="cap-list">
           <li>Word-by-word timing, carried over exactly</li>
           <li>Safe-area positioning for every platform</li>
-          <li>Font, size, emphasis &amp; animation, all editable</li>
+          <li>Font, size, color &amp; position, all editable</li>
           <li>What you preview is what gets exported</li>
         </ul>
       </div>
@@ -592,7 +594,7 @@
     </div>
     <div class="footer-links">
       <a href="#features">Features</a>
-      <a href="#editor">Editor</a>
+      <a href="#editor">Captions</a>
       <a href="#pricing">Pricing</a>
       <a href="auth.html?mode=login">Log in</a>
     </div>
