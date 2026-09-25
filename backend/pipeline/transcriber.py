@@ -12,6 +12,7 @@ from __future__ import annotations
 import gc
 import io
 import json
+import logging
 import math
 import os
 import subprocess
@@ -30,6 +31,17 @@ import proc as proc_mod
 
 _model = None
 _model_lock = threading.Lock()
+
+# Supervised-child passthrough flag (frozen builds). In a frozen server
+# (PyInstaller) there is no python.exe: sys.executable IS clpz_server.exe.
+# Spawning it with transcriber.py as a "script" would boot a SECOND full
+# server per transcription (spawn loop, console windows, RAM exhaustion).
+# Instead the child re-launches the exe with this flag and the server entry
+# routes it to _child_main. Unused in development builds.
+_CHILD_PASSTHROUGH_FLAG = "--clpz-transcribe-child"
+_FROZEN = bool(getattr(sys, "frozen", False))
+# One-time probe result for frozen builds (None = not probed yet).
+_child_route_ok: bool | None = None
 
 # Chunk length for long videos (seconds).  Matches Whisper's default.
 _CHUNK_SECONDS = 30
@@ -433,7 +445,9 @@ def _child_main():
     parser.add_argument("--payload", required=True)
     parser.add_argument("--result", required=True)
     parser.add_argument("--err", required=True)
-    args = parser.parse_args()
+    # parse_known_args: frozen builds re-launch clpz_server.exe with the
+    # --clpz-transcribe-child passthrough flag in argv; the child ignores it.
+    args, _unknown = parser.parse_known_args()
 
     try:
         from pipeline import transcriber as _t  # imports config
@@ -479,10 +493,27 @@ def _child_command(script: str, payload_path: Path, result_path: Path,
                    err_path: Path) -> list[str]:
     """Command line for one supervised transcription child.
 
+    Development: ``python transcriber.py --payload ...`` (transcriber.py has
+    a __main__ block that runs exactly one transcription).
+
+    Frozen server (PyInstaller): there is no python.exe — ``sys.executable``
+    is clpz_server.exe itself. Re-launch the exe with the passthrough flag;
+    the server entry point recognizes it and runs _child_main instead of
+    booting the whole server again (a plain re-launch with transcriber.py as
+    an argument would spawn a second full backend per attempt: spawn loop,
+    console windows popping open, RAM exhaustion).
+
     A separate function (not inlined) so the hermetic test suite can redirect
     the child to a controlled script while the parent-side supervision loop,
     deadline and kill logic stay exactly as in production.
     """
+    if _FROZEN:
+        return [
+            sys.executable, _CHILD_PASSTHROUGH_FLAG,
+            "--payload", str(payload_path),
+            "--result", str(result_path),
+            "--err", str(err_path),
+        ]
     return [
         sys.executable, script,
         "--payload", str(payload_path),
@@ -553,6 +584,11 @@ def _supervised_transcribe(video_path, job_dir, job_id, progress_cb=None) -> dic
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             close_fds=True,
+            creationflags=(
+                subprocess.CREATE_NO_WINDOW
+                if (sys.platform == "win32" and _FROZEN)
+                else 0
+            ),
         )
     except OSError as e:
         _cleanup_paths(base, prefix)
@@ -623,6 +659,32 @@ def transcribe_supervised(video_path, progress_cb=None, job_dir=None,
     ``transcribe`` so existing in-process test stubs keep working.
     """
     if getattr(config, "TRANSCRIBE_SUPERVISED", False):
+        if _FROZEN and Path(sys.executable).name.lower().endswith(".exe"):
+            # Fail fast if this build predates the passthrough route in the
+            # server entry (spawning the exe without the flag would boot a
+            # second full server — the exact spawn loop this fixes).
+            global _child_route_ok
+            if _child_route_ok is None:
+                try:
+                    probe = subprocess.run(
+                        [sys.executable, _CHILD_PASSTHROUGH_FLAG, "--check"],
+                        capture_output=True, timeout=60,
+                        creationflags=(
+                            subprocess.CREATE_NO_WINDOW
+                            if sys.platform == "win32" else 0
+                        ),
+                    )
+                    _child_route_ok = probe.returncode == 0
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    _child_route_ok = False
+                    logging.getLogger(__name__).warning(
+                        "Transcription child route probe failed", exc_info=True)
+                if not _child_route_ok:
+                    raise RuntimeError(
+                        "This CLPZ installation predates the transcription "
+                        "child route. Please reinstall CLPZ so transcription "
+                        "can run in its supervised child process."
+                    )
         return _supervised_transcribe(video_path, job_dir, job_id,
                                       progress_cb=progress_cb)
     return transcribe(video_path, progress_cb=progress_cb, job_dir=job_dir,

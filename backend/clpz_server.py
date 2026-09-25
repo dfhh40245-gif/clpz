@@ -14,6 +14,9 @@ import os
 import sys
 from pathlib import Path
 
+# Must match pipeline.transcriber._CHILD_PASSTHROUGH_FLAG.
+_TRANSCRIBE_CHILD_FLAG = "--clpz-transcribe-child"
+
 
 def _base_dir() -> Path:
     """Install root: the folder containing bin/, data/, frontend/, models/.
@@ -137,6 +140,22 @@ def _freeze_bootstrap(model_dir: str) -> None:
     print(f"model ready: {path}")
 
 
+def _run_transcribe_child() -> int:
+    """Frozen-build route for the supervised transcription child (R02).
+
+    The pipeline spawns ``clpz_server.exe --clpz-transcribe-child --payload
+    ...``: run exactly one transcription and exit. Without this route the
+    child would boot a second full server per attempt (spawn loop, console
+    windows, RAM exhaustion). Works only when the backend package is
+    importable — true in the frozen build and in development.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from pipeline import transcriber as _t  # noqa: E402
+
+    _t._child_main()
+    return 0  # _child_main exits; unreachable safety net
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="clpz_server")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -153,11 +172,20 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # R02: the pipeline spawns a supervised transcription child via
-    # multiprocessing spawn. In a frozen exe the child re-executes this
-    # entry point, so freeze_support() must run before anything else —
-    # otherwise the spawned child would boot the whole server again.
+    # R02: the pipeline spawns a supervised transcription child process. In
+    # a frozen exe the child re-executes this entry point, so
+    # freeze_support() must run before anything else — otherwise a spawned
+    # child would boot the whole server again. The transcription child uses
+    # its own argv contract (--clpz-transcribe-child), which must be
+    # detected BEFORE argparse so it can never trip the required
+    # subcommand parse.
     import multiprocessing
 
     multiprocessing.freeze_support()
+    if _TRANSCRIBE_CHILD_FLAG in sys.argv:
+        # "--check" probes the route from the parent; a full payload runs
+        # exactly one transcription. Neither ever boots the server.
+        if "--check" in sys.argv:
+            raise SystemExit(0)
+        raise SystemExit(_run_transcribe_child())
     main()

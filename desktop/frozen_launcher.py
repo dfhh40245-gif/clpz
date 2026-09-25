@@ -146,8 +146,9 @@ def _spawn_server(base, port, env):
 
 
 def _run_watchdog(current, window, base, port, env, closing):
-    """Detect unexpected backend death and restart it (single replacement,
-    no duplicate servers).
+    """Detect unexpected backend death and restart it (bounded: at most two
+    replacements, with a backoff between attempts — never an unbounded
+    respawn loop).
 
     Task 12 ownership contract: the replacement handle replaces the original
     in the shared holder, so a window close tears down the REPLACEMENT (the
@@ -158,15 +159,21 @@ def _run_watchdog(current, window, base, port, env, closing):
     import time as _time
 
     holder = current
+    restarts = 0
     while not closing.is_set():
         proc = holder[0]
         if proc.poll() is not None:
-            # Unexpected crash — attempt exactly one restart, then reload the UI.
+            if restarts >= 2:
+                # Repeated crash-and-restart means this install is broken —
+                # give up instead of burning RAM in a spawn loop.
+                return
+            restarts += 1
+            _time.sleep(2 * restarts)  # 2s, then 4s — survive transient OOM
             new_proc = _spawn_server(base, port, env)
             if _wait_ready(port):
                 holder[0] = new_proc  # ownership transfers to the holder
                 window.load_url(f"http://127.0.0.1:{port}/app?desktop=1")
-                return  # do not respawn again (single replacement policy)
+                continue  # keep supervising the replacement
             _stop_process(new_proc)
             return
         _time.sleep(2)
