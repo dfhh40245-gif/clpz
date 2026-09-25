@@ -5,7 +5,7 @@ const BASE = '';
 // state-changing requests. Never logged and never placed in URLs.
 const CAPABILITY =
   typeof document !== 'undefined'
-    ? document.querySelector('meta[name="clpz-capability"]')?.content || ''
+    ? document.querySelector<HTMLMetaElement>('meta[name="clpz-capability"]')?.content || ''
     : '';
 
 export async function api<T = unknown>(path: string, opts: RequestInit = {}): Promise<T> {

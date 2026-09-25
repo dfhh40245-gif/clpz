@@ -97,13 +97,13 @@ def build_frontend() -> None:
 
 
 def build_exes():
-    # Valid spec-mode invocation: --specpath is set BY the spec discovery, and
-    # dist/work dirs are explicit. Refuse stale output (task 13).
+    # Valid spec-mode invocation: dist/work dirs are explicit (a .spec file
+    # already pins its own specpath; --specpath is rejected in spec mode).
+    # Refuse stale output (task 13).
     if DIST.exists():
         shutil.rmtree(DIST)
     common = ["--noconfirm", "--distpath", DIST,
-              "--workpath", ROOT / "packaging" / "build",
-              "--specpath", ROOT / "packaging"]
+              "--workpath", ROOT / "packaging" / "build"]
     run([sys.executable, "-m", "PyInstaller", "packaging/clpz_server.spec", *common], cwd=ROOT)
     run([sys.executable, "-m", "PyInstaller", "packaging/clpz_launcher.spec", *common], cwd=ROOT)
     for required in (DIST / "CLPZ.exe", DIST / "clpz_server" / "clpz_server.exe"):
@@ -132,10 +132,22 @@ def assemble(skip_models: bool, skip_ui: bool = False) -> None:
         shutil.copy2(deno_src, OUT / "bin" / "deno.exe")
 
     # Frontends — REQUIRED and verified non-empty (task 13)
+    # Runtime frontend = HTML pages + config.js ONLY. No dev docs, no source
+    # trees, nothing that reveals the repository layout.
     frontend_src = ROOT / "frontend"
     if not any(frontend_src.glob("*.html")):
         raise SystemExit("frontend/ contains no HTML pages")
-    shutil.copytree(frontend_src, OUT / "frontend")
+    frontend_out = OUT / "frontend"
+    frontend_out.mkdir()
+    allowed_frontend = {"*.html", "config.js"}
+    copied_frontend = 0
+    for pattern in allowed_frontend:
+        for f in frontend_src.glob(pattern):
+            if f.is_file():
+                shutil.copy2(f, frontend_out / f.name)
+                copied_frontend += 1
+    if copied_frontend < 2:
+        raise SystemExit("frontend copy produced too few runtime files")
     react_dist = ROOT / "frontend-app" / "dist"
     if not (react_dist / "index.html").exists():
         raise SystemExit(
@@ -161,6 +173,40 @@ def assemble(skip_models: bool, skip_ui: bool = False) -> None:
             raise SystemExit("model bundle step produced an empty models/ directory")
 
     print("\nAssembled:", OUT)
+
+
+def scrub_dev_artifacts(out: Path) -> None:
+    """Remove any dev/repository artifacts that should never reach the
+    installed directory. The build rules above should already exclude them;
+    this is the belt-and-braces guarantee (release blocker: 'install exposes
+    the whole repo')."""
+    kill_dirs = {
+        "__pycache__", ".pytest_cache", ".git", ".github", ".venv",
+        "node_modules", "tests", "test_data", ".idea", ".vscode",
+        ".freebuff", ".vercel", ".next", ".gradle",
+    }
+    kill_files_exact = {
+        "HANDOFF.md", "context.md", "clpz-context.txt", "workflow-upgrade.txt",
+        "cookies.txt", "Thumbs.db", ".DS_Store", "requirements_desktop.txt",
+        "package.json", "package-lock.json", "pnpm-lock.yaml",
+    }
+    kill_suffixes = (".pyc", ".pyo", ".spec", ".lnk")
+    removed = 0
+    for dirpath, dirnames, filenames in os.walk(out, topdown=True):
+        dp = Path(dirpath)
+        for d in list(dirnames):
+            if d in kill_dirs:
+                shutil.rmtree(dp / d, ignore_errors=True)
+                dirnames.remove(d)
+                removed += 1
+        for f in filenames:
+            if f in kill_files_exact or f.endswith(kill_suffixes) or f.startswith(".env"):
+                try:
+                    (dp / f).unlink()
+                    removed += 1
+                except OSError:
+                    pass
+    print(f"scrub: removed {removed} dev artifact(s)")
 
 
 def audit_package() -> bool:
@@ -203,6 +249,20 @@ def audit_package() -> bool:
     td = [p for p in OUT.rglob("*") if "test_data" in str(p)]
     if td:
         issues.append(f"test data in package: {[str(p.relative_to(OUT)) for p in td[:3]]}")
+
+    # Repository/dev-layout artifacts must never be present in the package
+    # (release blocker: installed dir looked like the dev repo).
+    forbidden_dirs = {".git", ".github", ".venv", "node_modules", "tests",
+                      "__pycache__", ".pytest_cache", ".idea", ".vscode"}
+    forbidden_files = {"HANDOFF.md", "context.md", "DESIGN_SYSTEM.md",
+                       "clpz-context.txt", "workflow-upgrade.txt",
+                       "requirements_desktop.txt", "cookies.txt"}
+    for p in OUT.rglob("*"):
+        rel = p.relative_to(OUT)
+        if p.is_dir() and p.name in forbidden_dirs:
+            issues.append(f"dev directory in package: {rel}")
+        elif p.is_file() and (p.name in forbidden_files or p.suffix == ".spec"):
+            issues.append(f"dev file in package: {rel}")
 
     print(f"audit: {scanned} files scanned")
     if issues:
@@ -275,6 +335,7 @@ def main():
     if not args.skip_build:
         build_exes()
     assemble(skip_models=args.skip_models, skip_ui=args.skip_ui)
+    scrub_dev_artifacts(OUT)
 
     ok = audit_package()
     write_release_manifest()
