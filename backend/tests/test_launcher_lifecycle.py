@@ -96,13 +96,21 @@ def test_watchdog_transfers_replacement_ownership(tmp_path):
     replacement = SimpleNamespace(pid=2, poll=lambda: None)  # new child
 
     base = tmp_path
-    closing = threading.Event()  # NOT set: the single-replacement policy
-    # returns after one attempt, so the loop must be allowed to run once.
+    closing = threading.Event()
+    # The watchdog is a supervision loop (bounded to two replacements): after
+    # a successful replacement it keeps watching the new child until the
+    # window closes. Simulate the close by setting `closing` once readiness
+    # for the replacement is confirmed, so the loop exits instead of
+    # supervising the mock forever.
+    def _ready_then_close(port):
+        closing.set()
+        return True
 
     window = mock.Mock()
     with mock.patch.object(frozen_launcher, "_spawn_server",
                            return_value=replacement) as spawn, \
-         mock.patch.object(frozen_launcher, "_wait_ready", return_value=True):
+         mock.patch.object(frozen_launcher, "_wait_ready",
+                           side_effect=_ready_then_close):
         holder = [dead]
         frozen_launcher._run_watchdog(holder, window, base, 8765, {}, closing)
 

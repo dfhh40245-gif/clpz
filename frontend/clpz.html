@@ -358,6 +358,7 @@
           <div class="tool-label">Tools</div>
           <div class="tool-buttons">
             <button class="tool-btn active" data-tool="trim" title="Trim">✂ Trim</button>
+            <button class="tool-btn" data-tool="captions" title="Captions">♯ Captions</button>
             <button class="tool-btn" data-tool="text" title="Text overlay">T Text</button>
             <button class="tool-btn" data-tool="audio" title="Audio">♫ Audio</button>
             <button class="tool-btn" data-tool="speed" title="Speed">⚡ Speed</button>
@@ -369,6 +370,38 @@
               <input type="range" id="trim-start" min="0" max="60" step="0.1" value="0">
               <label for="trim-end" class="prop-label">End of clip<small id="trim-end-val">—</small></label>
               <input type="range" id="trim-end" min="0" max="60" step="0.1" value="60">
+            </div>
+            <div id="prop-captions" class="prop-panel" style="display:none">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                <label class="prop-label" style="margin:0">Captions<small id="cap-detect">—</small></label>
+                <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer"><input type="checkbox" id="cap-enabled" checked style="accent-color:var(--gold)"> Show</label>
+              </div>
+              <label class="prop-label">Style preset</label>
+              <select id="cap-preset" style="width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);margin-bottom:8px">
+                <option value="clean">Clean</option>
+                <option value="bold">Bold</option>
+                <option value="minimal">Minimal</option>
+                <option value="subtitle">Subtitle</option>
+                <option value="highlight">Highlight</option>
+                <option value="creator">Creator</option>
+                <option value="boxed">Boxed</option>
+              </select>
+              <label for="cap-size" class="prop-label">Text size<small id="cap-size-val">72</small></label>
+              <input type="range" id="cap-size" min="24" max="200" value="72">
+              <div style="display:flex;gap:6px;margin-top:8px">
+                <div style="flex:1"><label class="prop-label">Text colour</label><input type="color" id="cap-color" value="#ffffff" style="width:100%;padding:3px;border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.05);height:34px"></div>
+                <div style="flex:1"><label class="prop-label">Position</label>
+                  <select id="cap-position" style="width:100%;padding:7px 5px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)">
+                    <option value="top">Top</option>
+                    <option value="upper-middle">Upper middle</option>
+                    <option value="center">Center</option>
+                    <option value="lower-middle">Lower middle</option>
+                    <option value="bottom">Bottom</option>
+                  </select>
+                </div>
+              </div>
+              <button class="primary" id="cap-restyle" style="margin-top:8px;width:100%">Export with this style</button>
+              <p class="editor-hint">Style is applied to the exported clip on your next export. Corrections to caption words appear in “In this clip”.</p>
             </div>
             <div id="prop-text" class="prop-panel" style="display:none">
               <input type="text" id="text-input" aria-label="Overlay text" maxlength="300" placeholder="Enter text..." style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.05);color:var(--text);margin-bottom:6px">
@@ -398,7 +431,8 @@
         <main class="editor-preview"><div style="position:relative;width:100%;display:flex;justify-content:center"><video id="editor-video" controls preload="metadata"></video><canvas id="overlay-canvas" style="position:absolute;top:0;left:50%;transform:translateX(-50%);height:100%;max-width:100%;pointer-events:none"></canvas></div></main>
         <aside class="editor-info">
           <div class="tool-label">In this clip</div>
-          <div class="caption-sample" id="caption-sample">No caption words available.</div>
+          <div class="caption-sample" id="caption-sample" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Caption words (editable)">No caption words available.</div>
+          <button class="quiet-btn" id="cap-save-words" style="display:none;margin-top:6px;width:100%">Save word corrections</button>
           <div class="caption-facts" id="caption-facts"></div><p class="keyboard-note">Ctrl Z · Undo<br>Ctrl Shift Z · Redo<br>Space · Play / pause</p>
         </aside>
       </div>
@@ -462,7 +496,7 @@
 
   <script>
     const DESKTOP_MODE=new URLSearchParams(window.location.search).get('desktop')==='1';
-    const state={jobId:null,job:null,file:null,poll:null,timerTick:null,timerStartedAt:null,modalClip:null,editorClip:null,projects:[],user:null,authMode:'signup'};
+    const state={jobId:null,job:null,file:null,poll:null,timerTick:null,timerStartedAt:null,modalClip:null,editorClip:null,captionWords:null,projects:[],user:null,authMode:'signup'};
     const $=(s,r=document)=>r.querySelector(s);
     const $$=(s,r=document)=>[...r.querySelectorAll(s)];
     const visibleStages=[
@@ -613,7 +647,7 @@
     async function saveModalClip(){if(!state.modalClip||!state.jobId)return;const b=$('#modal-save'),o=b.textContent;try{b.disabled=true;b.textContent='Saving…';const r=await api(`/api/jobs/${state.jobId}/clips/${state.modalClip.index}/save`,{method:'POST'});toast(`Saved to ${r.folder}`);}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=o;}}
 
     // ── Editor ──
-    function resetEditorState(){state.editState={trim_start:0,trim_end:null,text_overlays:[],volume:1.0,muted:false,speed:1.0};state.editHistory=[];state.editFuture=[];}
+    function resetEditorState(){state.editState={trim_start:0,trim_end:null,text_overlays:[],volume:1.0,muted:false,speed:1.0};state.captionWords=null;state.editHistory=[];state.editFuture=[];}
     function updateTrimUi(){const s=state.editState;const te=s.trim_end!=null?s.trim_end:parseFloat($('#trim-end').value);$('#trim-start').max=te!=null?Math.max(0,te-.1):60;$('#trim-start-val').textContent=`${(s.trim_start||0).toFixed(1)}s`;if(te!=null){$('#trim-end-val').textContent=`${te.toFixed(1)}s`;}}
     function pushEditHistory(){state.editHistory.push(JSON.parse(JSON.stringify(state.editState)));state.editFuture=[];if(state.editHistory.length>50)state.editHistory.shift();updateUndoRedo();}
     function undoEdit(){if(!state.editHistory.length)return;state.editFuture.push(JSON.parse(JSON.stringify(state.editState)));state.editState=state.editHistory.pop();restoreEditorUI();updateUndoRedo();}
@@ -622,7 +656,7 @@
     function restoreEditorUI(){const s=state.editState;$('#trim-start').value=s.trim_start||0;$('#trim-start-val').textContent=`${(s.trim_start||0).toFixed(1)}s`;if(s.trim_end!=null){$('#trim-end').value=s.trim_end;$('#trim-end-val').textContent=`${s.trim_end.toFixed(1)}s`;}$('#volume-slider').value=s.muted?0:Math.round(s.volume*100);$('#vol-val').textContent=s.muted?'Muted':`${Math.round(s.volume*100)}%`;$('#speed-slider').value=Math.round(s.speed*100);$('#speed-val').textContent=`${s.speed}x`;renderTextOverlays();}
     function renderTextOverlays(){$('#text-list').innerHTML=state.editState.text_overlays.map((t,i)=>`<div style="display:flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--line);border-radius:6px;margin-bottom:3px;font-size:12px"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.text)}</span><button class="quiet-btn" onclick="removeTextOverlay(${i})" style="font-size:10px;padding:2px 5px">x</button></div>`).join('')||'<div style="color:var(--quiet);font-size:11px">No text overlays</div>';drawOverlays();}
     window.removeTextOverlay=function(i){pushEditHistory();state.editState.text_overlays.splice(i,1);renderTextOverlays();};
-    function openEditor(i){const c=findClip(i);if(!c)return;state.editorClip=c;resetEditorState();const d=durationOf(c)||(c.end-c.start);if(d>0){state.editState.trim_end=Math.round(d*10)/10;$('#trim-end').max=Math.ceil(d);$('#trim-end').value=state.editState.trim_end;}loadEditorDraft();$('#topbar').style.display='none';$$('.view').forEach(v=>v.classList.remove('active'));$('#editor').classList.add('show');$('#editor-title').textContent=c.title||`Clip ${c.index+1}`;$('#editor-video').src=c.stream_url;$('#editor-video').poster=c.thumbnail_url||'';const w=(c.caption_words||[]).slice(0,18).map(x=>x.word).join(' ');$('#caption-sample').textContent=w||'Caption details will appear after a newly rendered clip is opened.';const dur=durationOf(c);$('#caption-facts').innerHTML=`<div>Caption source<b>${c.ass_file?'Word-timed ASS render':'Unavailable on this legacy clip'}</b></div><div>Render duration<b>${dur===null?'-':formatTime(dur)}</b></div><div>Crop plan<b>${esc(c.layout||c.render_plan?.mode||'-')}</b></div>`;restoreEditorUI();updateUndoRedo();window.scrollTo({top:0});}
+    function openEditor(i){const c=findClip(i);if(!c)return;state.editorClip=c;resetEditorState();const d=durationOf(c)||(c.end-c.start);if(d>0){state.editState.trim_end=Math.round(d*10)/10;$('#trim-end').max=Math.ceil(d);$('#trim-end').value=state.editState.trim_end;}loadEditorDraft();loadCaptionConfig();loadCaptionCorrections();$('#topbar').style.display='none';$$('.view').forEach(v=>v.classList.remove('active'));$('#editor').classList.add('show');$('#editor-title').textContent=c.title||`Clip ${c.index+1}`;$('#editor-video').src=c.stream_url;$('#editor-video').poster=c.thumbnail_url||'';renderCaptionWords();const dur=durationOf(c);$('#caption-facts').innerHTML=`<div>Caption source<b>${c.ass_file?'Word-timed ASS render':'Unavailable on this legacy clip'}</b></div><div>Render duration<b>${dur===null?'-':formatTime(dur)}</b></div><div>Crop plan<b>${esc(c.layout||c.render_plan?.mode||'-')}</b></div>`;restoreEditorUI();updateUndoRedo();window.scrollTo({top:0});}
     function closeEditor(){saveEditorDraft();$('#editor-video').pause();$('#editor-video').removeAttribute('src');$('#editor-video').load();$('#editor').classList.remove('show');$('#topbar').style.display='';showView('clips');if(state.job)renderClips(state.job);}
     async function exportEdit(){const c=state.editorClip;if(!c||!state.jobId)return;const b=$('#editor-export'),o=b.textContent;try{b.disabled=true;b.textContent='Exporting...';const r=await api(`/api/jobs/${state.jobId}/clips/${c.index}/edit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(state.editState)});toast(`Edited clip saved to ${r.folder}`);}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=o;}}
 
@@ -641,7 +675,7 @@
     ['dragenter','dragover'].forEach(t=>$('#upload-box').addEventListener(t,e=>{e.preventDefault();$('#upload-box').classList.add('drag');}));['dragleave','drop'].forEach(t=>$('#upload-box').addEventListener(t,e=>{e.preventDefault();$('#upload-box').classList.remove('drag');}));$('#upload-box').addEventListener('drop',e=>setFile(e.dataTransfer.files[0]));
     $('#cancel-job').addEventListener('click',async()=>{if(state.jobId){try{await api(`/api/jobs/${state.jobId}/cancel`,{method:'POST'});}catch(e){toast(e.message);}}showView('dashboard');});
     $('#close-modal').addEventListener('click',closeModal);$('#clip-modal').addEventListener('click',e=>{if(e.target===$('#clip-modal'))closeModal();});$('#modal-save').addEventListener('click',saveModalClip);$('#close-editor').addEventListener('click',closeEditor);$('#refresh-diagnostics').addEventListener('click',loadDiagnostics);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
-    $$('.tool-btn').forEach(btn=>btn.addEventListener('click',()=>{$$('.tool-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');const t=btn.dataset.tool;['trim','text','audio','speed'].forEach(x=>{const p=$(`#prop-${x}`);if(p)p.style.display=x===t?'':'none';});}));
+    $$('.tool-btn').forEach(btn=>btn.addEventListener('click',()=>{$$('.tool-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');const t=btn.dataset.tool;['trim','captions','text','audio','speed'].forEach(x=>{const p=$(`#prop-${x}`);if(p)p.style.display=x===t?'':'none';});}));
     $('#trim-start').addEventListener('input',e=>{$('#trim-start-val').textContent=`${parseFloat(e.target.value).toFixed(1)}s`;});$('#trim-start').addEventListener('change',()=>{pushEditHistory();const te=state.editState.trim_end??parseFloat($('#trim-end').value);let ts=parseFloat($('#trim-start').value);if(te!=null&&ts>te-.1)ts=Math.max(0,te-.1);state.editState.trim_start=ts;$('#trim-start').value=ts;updateTrimUi();});
     $('#trim-end').addEventListener('input',e=>{$('#trim-end-val').textContent=`${parseFloat(e.target.value).toFixed(1)}s`;});$('#trim-end').addEventListener('change',()=>{pushEditHistory();const ts=state.editState.trim_start||0;let te=parseFloat($('#trim-end').value);if(te<ts+.1)te=Math.min(parseFloat($('#trim-end').max),ts+.1);state.editState.trim_end=te;$('#trim-end').value=te;updateTrimUi();});
     $('#text-add').addEventListener('click',()=>{const t=$('#text-input').value.trim();if(!t)return;pushEditHistory();state.editState.text_overlays.push({text:t,x:parseInt($('#text-x').value)||540,y:parseInt($('#text-y').value)||960,size:parseInt($('#text-size').value)||48,color:$('#text-color').value});$('#text-input').value='';renderTextOverlays();});
@@ -654,7 +688,21 @@
     // Google OAuth — not yet available
     $('#auth-google').addEventListener('click',()=>{toast('Google login coming soon.');});
 
-    // Desktop mode is local/private: no login, credits, or paywall.
+    // ── Captions tool (style config + word corrections + restyle export) ──
+    function renderCaptionWords(){const c=state.editorClip||{};const words=(state.captionWords&&state.captionWords.length?state.captionWords:(c.caption_words||[]));if(!words.length){$('#caption-sample').textContent='Caption details will appear after a newly rendered clip is opened.';return;}$('#caption-sample').textContent=words.slice(0,300).map(x=>x.word).join(' ');}
+    function capDetectLabel(){const c=state.editorClip||{};const lang=((state.job&&(state.job.language||((state.job.video||{}).language)))||(c.language))||'';return lang?String(lang).toUpperCase():'—';}
+    function loadCaptionConfig(){try{const saved=JSON.parse(localStorage.getItem('clpz.capcfg.'+state.jobId)||'null');if(saved){$('#cap-enabled').checked=saved.enabled!==false;$('#cap-preset').value=saved.preset||'clean';$('#cap-size').value=saved.font_size||72;$('#cap-size-val').textContent=$('#cap-size').value;$('#cap-color').value=saved._web_color||'#ffffff';$('#cap-position').value=saved.position||'bottom';}}catch(_){}}
+    function buildCaptionConfig(){const enabled=$('#cap-enabled').checked;const color=$('#cap-color').value;return{caption_config:{enabled:enabled,preset:$('#cap-preset').value,font_size:parseInt($('#cap-size').value)||72,primary_colour:color,position:$('#cap-position').value,_web_color:color}};}
+    async function pushCaptionConfig(){if(!state.jobId)return;try{const body=buildCaptionConfig();const payload={...body.caption_config};delete payload._web_color;await api(`/api/jobs/${state.jobId}/caption-config`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({caption_config:payload})});localStorage.setItem('clpz.capcfg.'+state.jobId,JSON.stringify(body.caption_config));}catch(e){toast(e.message||'Could not save caption style.');}}
+    async function loadCaptionCorrections(){if(!state.jobId)return;try{const r=await api(`/api/jobs/${state.jobId}/caption-corrections`);state.captionWords=r.words||[];}catch(_){state.captionWords=[];}renderCaptionWords();$('#cap-detect').textContent=capDetectLabel();}
+    async function saveCaptionCorrections(){if(!state.jobId||!state.captionWords)return;const b=$('#cap-save-words');try{b.disabled=true;b.textContent='Saving…';const c=state.editorClip||{};const words=state.captionWords.length?state.captionWords:(c.caption_words||[]);await api(`/api/jobs/${state.jobId}/caption-corrections`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({words:words.map(w=>({start:w.start,end:w.end,word:String(w.word).replace(/\\[{}]/g,'')}))})});toast('Corrections saved — export to apply.');}catch(e){toast(e.message||'Could not save corrections.');}finally{b.disabled=false;b.textContent='Save word corrections';b.style.display='none';}}
+    async function restyleExport(){if(!state.jobId||!state.editorClip)return;const b=$('#cap-restyle');try{b.disabled=true;b.textContent='Rendering…';await pushCaptionConfig();const r=await api(`/api/jobs/${state.jobId}/clips/${state.editorClip.index}/restyle`,{method:'POST'});toast(`Styled clip saved to ${r.folder}`);}catch(e){toast(e.message||'Restyle failed.');}finally{b.disabled=false;b.textContent='Export with this style';}}
+    ['cap-enabled','cap-preset','cap-size','cap-color','cap-position'].forEach(id=>$('#'+id).addEventListener('change',pushCaptionConfig));
+    $('#cap-size').addEventListener('input',()=>{$('#cap-size-val').textContent=$('#cap-size').value;});
+    $('#cap-restyle').addEventListener('click',restyleExport);
+    $('#caption-sample').addEventListener('input',()=>{if(!state.captionWords)return;const chars=$('#caption-sample').textContent;const words=(state.editorClip?.caption_words||[]).length?state.captionWords:state.captionWords;const joined=words.map(w=>w.word).join(' ');if(chars!==joined)$('#cap-save-words').style.display='';});
+    $('#cap-save-words').addEventListener('click',async()=>{const c=state.editorClip||{};let src=(state.captionWords&&state.captionWords.length)?state.captionWords:(c.caption_words||[]);src=src.map(w=>({...w}));const parts=$('#caption-sample').textContent.split(/\s+/).filter(Boolean);if(parts.length!==src.length){toast('Word count changed — edits must keep the same number of words (one word per space).');renderCaptionWords();$('#cap-save-words').style.display='none';return;}src.forEach((w,i)=>w.word=parts[i]);state.captionWords=src;await saveCaptionCorrections();renderCaptionWords();});
+
     if(DESKTOP_MODE){
       document.body.classList.add('desktop-mode');
       const hideDesktopOnly=()=>{

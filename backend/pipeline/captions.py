@@ -16,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import config
+import languages
 
 
 def _ts(seconds: float) -> str:
@@ -27,12 +28,28 @@ def _ts(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-def _header(margin_v: int) -> str:
+def _header(margin_v: int, rtl: bool = False, style: dict | None = None) -> str:
     """Build ASS header with Inter Bold font, no background, subtle shadow.
 
     BorderStyle 1 = outline + shadow (no box).
     Shadow gives subtle readability without any visible background.
+
+    ``style`` (optional caption config) may override: font, font size,
+    primary text colour, outline colour, alignment and margin_v. Colors are
+    ASS &HAABBGGRR strings (validated by caption_config before reaching
+    this point). RTL flips alignment 2 (bottom-center) -> 10
+    (bottom-right visual flow reads naturally for RTL scripts while
+    keeping centered short groups) — we keep centered alignment and rely
+    on the renderer's Unicode bidi shaping; LibASS handles Arabic shaping
+    with HarfBuzz.
     """
+    st = style or {}
+    font = st.get("font", config.CAPTION_FONT)
+    font_size = int(st.get("font_size", config.CAPTION_FONT_SIZE))
+    primary = st.get("primary_colour", "&H00FFFFFF")
+    outline = st.get("outline_colour", "&H80000000")
+    alignment = int(st.get("alignment", 2))
+    bold = st.get("bold", -1)
     return f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {config.OUT_WIDTH}
@@ -42,7 +59,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{config.CAPTION_FONT},{config.CAPTION_FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H80000000,&H00000000,-1,0,0,0,100,100,1.5,0,1,2,2,2,0,0,{margin_v},1
+Style: Cap,{font},{font_size},{primary},{primary},{outline},&H00000000,{bold},0,0,0,100,100,1.5,0,1,2,2,{alignment},0,0,{margin_v},1
 Style: Top,{config.CAPTION_FONT},{config.TOP_TEXT_FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H80000000,&H00000000,-1,0,0,0,100,100,1.5,0,1,2,0,8,0,0,0,1
 
 [Events]
@@ -103,8 +120,14 @@ def _group_words(words: list[dict]) -> list[list[dict]]:
 
 
 def _esc(text: str) -> str:
-    """Escape text for ASS subtitle format. Output lowercase."""
-    return text.replace("\\", "").replace("{", "").replace("}", "").lower()
+    """Escape text for ASS subtitle format.
+
+    Text is preserved verbatim (no lowercasing): multilingual and
+    RTL scripts (Arabic, Urdu) have no case, and lowercasing Latin
+    text user-side was a silent content mutation. Only characters that
+    could break the ASS format are stripped.
+    """
+    return text.replace("\\", "").replace("{", "").replace("}", "")
 
 
 def build_ass(
@@ -114,15 +137,19 @@ def build_ass(
     out_path: Path,
     margin_v: int | None = None,
     top_text: str = "",
+    language: str | None = None,
+    style: dict | None = None,
 ) -> Path:
-    """Build ASS captions — static white lowercase text, no background.
+    """Build ASS captions — word-timed, verbatim text, no background.
 
     Groups words into 1-3 word caption groups, then creates non-overlapping
-    dialogue lines. Text is always static white — no color animation,
-    no highlighting, no effects. Just clean professional subtitles.
+    dialogue lines. Text is never case-mutated (multilingual safe).
 
     If top_text is provided, adds a permanent subtitle at the top of the frame
     for the entire clip duration.
+
+    ``language`` selects RTL alignment for right-to-left scripts.
+    ``style`` is an optional caption config override (see caption_config).
     """
     # Filter words to only those within this clip's time range
     local = [
@@ -135,7 +162,11 @@ def build_ass(
         if w["end"] > clip_start and w["start"] < clip_end and w["word"].strip()
     ]
 
-    lines = [_header(margin_v if margin_v is not None else config.CAPTION_MARGIN_V)]
+    rtl = languages.is_rtl(language)
+    eff_margin_v = margin_v if margin_v is not None else config.CAPTION_MARGIN_V
+    if style:
+        eff_margin_v = style.get("margin_v", eff_margin_v)
+    lines = [_header(eff_margin_v, rtl=rtl, style=style)]
 
     # Add top text as a permanent subtitle (whole clip duration)
     if top_text:

@@ -1168,6 +1168,7 @@ def _run_pipeline(job_id: str):
         # 2. Transcribe (skip if SRT already exists)
         srt_path = job_dir / "transcript.srt"
         words_path = job_dir / "words.json"
+        detected_language = None  # set fresh by transcription (resume: stays None)
 
         if "transcribe" in completed_stages and srt_path.exists():
             pass  # Already transcribed
@@ -1187,6 +1188,10 @@ def _run_pipeline(job_id: str):
                         job_dir=job_dir,
                         job_id=job_id,
                     )
+                    # parse_srt rebuilds the transcript from the SRT artifact
+                    # and cannot know the detected language; carry it from the
+                    # transcription result so captions pick the right script.
+                    detected_language = raw_transcript.get("language")
             except Exception as e:
                 raise RuntimeError(f"Transcription failed: {e}") from e
         _mark_complete("transcribe")
@@ -1228,6 +1233,12 @@ def _run_pipeline(job_id: str):
         )
         _mark_complete("parse")
 
+        # Freshly transcribed: prefer the engine-detected language over the
+        # SRT parse's "unknown" (resume paths keep whatever words.json or the
+        # SRT parse carries).
+        if detected_language:
+            transcript["language"] = detected_language
+
         # 4. Analyze
         _check_stop(job_id, deadline)
         _update(job_id, stage="analyzing", progress=0.0)
@@ -1253,6 +1264,13 @@ def _run_pipeline(job_id: str):
         _update(job_id, clips=clips, progress=1.0)
         _mark_complete("analyze")
 
+        # Persist the detected language on the job so caption renders (and
+        # restyles) can pick the right script direction without retranscribing.
+        lang = transcript.get("language")
+        if lang and lang != "unknown" and job.get("language") != lang:
+            _update(job_id, language=lang)
+            job["language"] = lang
+
         # 5. Render
         _check_stop(job_id, deadline)
         _update(job_id, stage="tracking", progress=0.0)
@@ -1276,11 +1294,25 @@ def _run_pipeline(job_id: str):
                 _update(job_id, stage="rendering")
                 _update_clip(job_id, i, status="rendering")
 
+                # Word-level corrections (caption editor) win over the raw
+                # transcript when present; original timings are preserved.
+                render_words = transcript["words"]
+                corrections_path = job_dir / "word-corrections.json"
+                if corrections_path.exists():
+                    try:
+                        corrected = json.loads(corrections_path.read_text(encoding="utf-8"))
+                        if isinstance(corrected, list) and corrected:
+                            render_words = corrected
+                    except (OSError, ValueError):
+                        pass
+
                 ass_path = captions.build_ass(
-                    transcript["words"], clip["start"], clip["end"],
+                    render_words, clip["start"], clip["end"],
                     ass_path,
                     margin_v=plan["margin_v"],
                     top_text=job.get("top_text", ""),
+                    language=transcript.get("language"),
+                    style=job.get("caption_config"),
                 )
 
                 cutter.render_clip(

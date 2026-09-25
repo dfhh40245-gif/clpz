@@ -62,22 +62,32 @@ def _segment_words(start: float, end: float, dialogue: str) -> list[dict]:
     ]
 
 
-def _load_words_json(srt_path: Path) -> list[dict] | None:
-    """Try to load precise word timestamps from words.json next to the SRT.
+def _load_words_meta(srt_path: Path) -> tuple[list[dict] | None, str | None]:
+    """Load precise words plus the detected language from words.json.
 
-    Returns the word list if the file exists and is valid, else None.
+    The transcription engine detects the spoken language and persists it
+    alongside the word timings; parse_srt must carry it forward instead of
+    reporting "unknown" (caption rendering uses it for RTL alignment).
 
-    Task 07: EVERY entry is validated (finite, ordered, nonnegative duration,
-    nonempty text) — not just the first. A single malformed later entry is
-    skipped; a file with no valid entries falls back to SRT estimation.
+    Task 07: EVERY word entry is validated (finite, ordered, nonnegative
+    duration, nonempty text) — not just the first. A single malformed later
+    entry is skipped; a file with no valid entries falls back to SRT
+    estimation.
     """
     words_file = srt_path.parent / "words.json"
     if not words_file.exists():
-        return None
+        return None, None
     try:
         data = json.loads(words_file.read_text(encoding="utf-8"))
+        lang = None
+        if isinstance(data, dict):
+            # Future-proof container format: {"language": ..., "words": [...]}
+            raw_words = data.get("words")
+            candidate = data.get("language")
+            lang = candidate if isinstance(candidate, str) and candidate.strip() else None
+            data = raw_words
         if not isinstance(data, list) or not data:
-            return None
+            return None, lang
         clean = []
         for entry in data:
             if not isinstance(entry, dict):
@@ -97,10 +107,10 @@ def _load_words_json(srt_path: Path) -> list[dict] | None:
             if not isinstance(word, str) or not word.strip():
                 continue
             clean.append(entry)
-        return clean or None
+        return (clean or None), lang
     except (json.JSONDecodeError, OSError, KeyError):
         pass
-    return None
+    return None, None
 
 
 def parse_srt(path: str) -> dict:
@@ -124,8 +134,8 @@ def parse_srt(path: str) -> dict:
     """
     srt_path = Path(path)
 
-    # Try to load precise word timestamps from words.json
-    precise_words = _load_words_json(srt_path)
+    # Try to load precise word timestamps + detected language from words.json
+    precise_words, detected_language = _load_words_meta(srt_path)
 
     with open(srt_path, "r", encoding="utf-8-sig") as f:
         text = f.read()
@@ -215,7 +225,7 @@ def parse_srt(path: str) -> dict:
         words = precise_words
 
     return {
-        "language": "unknown",
+        "language": detected_language or "unknown",
         "segments": segments,
         "words": words,
     }

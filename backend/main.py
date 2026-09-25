@@ -1,6 +1,7 @@
 """CLPZ API."""
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os, re, secrets, shutil, subprocess, threading, time, uuid
@@ -17,9 +18,12 @@ from starlette.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import auth as auth_mod, config, credits as credits_mod, jobs
+import caption_config
 import cloud_identity
 import email_service
+import languages
 import gumroad as gumroad_mod
+from pipeline import captions as _captions, cutter as _cutter
 
 class _RateLimiter:
     """Sliding-window rate limiter with bounded memory.
@@ -1163,6 +1167,228 @@ def job_status(job_id: str, request: Request):
     # Detail view: backfill allowed for this single job (task 19 contract —
     # list endpoints never trigger media workloads).
     return _job_payload(job, backfill=True)
+
+
+@app.post("/api/jobs/{job_id}/caption-config")
+async def set_caption_config(job_id: str, request: Request):
+    """Store the caption customization config on the job (task: captions).
+
+    Takes effect on the next render (edit re-render or new job). Validated
+    here so the UI gets a clean 400 instead of a broken ASS file later.
+    Text corrections live with the words; this endpoint is style-only.
+    """
+    _check_job_access(job_id, request)
+    try:
+        raw = await request.json()
+    except Exception:
+        raise HTTPException(400, "Invalid JSON body.")
+    if not isinstance(raw, dict):
+        raise HTTPException(400, "Body must be a JSON object.")
+    try:
+        cfg = caption_config.normalize(raw.get("caption_config"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    with jobs._lock:
+        j = jobs.JOBS.get(job_id)
+        if j is None:
+            raise HTTPException(404, "Job not found.")
+        j["caption_config"] = cfg or {}
+        jobs._persist(j)
+    return {"ok": True, "caption_config": cfg or {}}
+
+
+def _load_corrected_words(job_id: str) -> list[dict] | None:
+    """Load corrected caption words (word-corrections.json) for a job.
+
+    Corrected words are stored verbatim with the ORIGINAL timings so a
+    caption restyle can rebuild ASS without retranscribing. Returns None
+    when no corrections exist (pipeline uses the transcript words as-is).
+    """
+    path = config.DATA_DIR / job_id / "word-corrections.json"
+    if not path.exists():
+        return None
+    try:
+        words = json.loads(path.read_text(encoding="utf-8"))
+        return words if isinstance(words, list) and all(
+            isinstance(w, dict)
+            and isinstance(w.get("start"), (int, float))
+            and isinstance(w.get("end"), (int, float))
+            and isinstance(w.get("word"), str)
+            for w in words
+        ) else None
+    except (OSError, ValueError):
+        return None
+
+
+@app.post("/api/jobs/{job_id}/caption-corrections")
+async def set_caption_corrections(job_id: str, request: Request):
+    """Persist corrected caption words for a job (word-level edits).
+
+    Takes effect on the next caption render (restyle or re-render). Only
+    word TEXT is editable — timings come from the transcription and are
+    preserved verbatim.
+    """
+    _check_job_access(job_id, request)
+    try:
+        raw = await request.json()
+    except Exception:
+        raise HTTPException(400, "Invalid JSON body.")
+    if not isinstance(raw, dict) or not isinstance(raw.get("words"), list):
+        raise HTTPException(400, "Body must be {\"words\": [...]}.")
+
+    words = raw["words"]
+    if len(words) > 20000:
+        raise HTTPException(400, "Too many words.")
+    cleaned = []
+    for w in words:
+        if not isinstance(w, dict):
+            raise HTTPException(400, "Each word must be an object.")
+        text = str(w.get("word", ""))
+        if not text.strip() or len(text) > 200:
+            raise HTTPException(400, "Each word needs non-empty text (max 200 chars).")
+        try:
+            start = float(w["start"]); end = float(w["end"])
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(400, "Each word needs numeric start/end.")
+        if not (start >= 0 and end > start) or start - start != 0 or end - end != 0:
+            raise HTTPException(400, "Invalid word timing.")
+        cleaned.append({"start": start, "end": end, "word": text})
+
+    path = config.DATA_DIR / job_id
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "word-corrections.json").write_text(
+        json.dumps(cleaned, ensure_ascii=False), encoding="utf-8",
+    )
+    with jobs._lock:
+        j = jobs.JOBS.get(job_id)
+        if j is not None:
+            j["caption_words_corrected"] = True
+            jobs._persist(j)
+    return {"ok": True, "count": len(cleaned)}
+
+
+@app.get("/api/jobs/{job_id}/caption-corrections")
+def get_caption_corrections(job_id: str, request: Request):
+    """Return persisted corrected words (empty list when none)."""
+    _check_job_access(job_id, request)
+    return {"words": _load_corrected_words(job_id) or []}
+
+
+@app.post("/api/jobs/{job_id}/clips/{index}/restyle")
+def restyle_clip(job_id: str, index: int, request: Request):
+    """Re-render a clip from the ORIGINAL source with the current caption
+    style/corrections (caption customization export path).
+
+    Unlike /edit — which re-processes the already-rendered mp4 and cannot
+    change burned-in captions — this rebuilds the ASS subtitle from the
+    stored word timings (with corrections when present) under the job's
+    caption_config, then re-runs the original render pipeline on the source
+    video. Trim/speed/audio overlays are NOT applied here.
+    """
+    job = _check_job_access(job_id, request)
+
+    clip = next((c for c in job["clips"] if c["index"] == index), None)
+    if not clip or clip.get("status") != "done":
+        raise HTTPException(404, "Clip not ready.")
+
+    video = job.get("video") or {}
+    src = video.get("path")
+    if not src or not Path(src).exists():
+        raise HTTPException(409, "Original source video is no longer available on disk.")
+
+    words = _load_corrected_words(job_id)
+    if words is None:
+        words_path = config.DATA_DIR / job_id / "words.json"
+        if words_path.exists():
+            try:
+                words = json.loads(words_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                words = None
+    if not words:
+        # Fall back to the per-clip word list captured at render time.
+        words = [{"start": clip["start"] + w["start"], "end": clip["start"] + w["end"],
+                  "word": w["word"]}
+                 for w in (clip.get("caption_words") or [])]
+    if not words:
+        raise HTTPException(409, "No word timings available for this clip.")
+
+    cfg = job.get("caption_config") or {}
+    if cfg.get("enabled") is False:
+        ass_path = None
+    else:
+        job_dir = config.DATA_DIR / job_id
+        plan = clip.get("render_plan") or {}
+        ass_path = _captions.build_ass(
+            words, clip["start"], clip["end"],
+            job_dir / f"clip_{index}.ass",
+            margin_v=plan.get("margin_v", config.CAPTION_MARGIN_V),
+            top_text=job.get("top_text", ""),
+            language=job.get("language") or video.get("language"),
+            style=cfg or None,
+        )
+
+    out_path = config.DATA_DIR / job_id / f"clip_{index}_restyle_{uuid.uuid4().hex[:8]}.mp4"
+
+    # Bounded admission: restyle shares the edit-render worker budget.
+    if not jobs._edit_semaphore.acquire(blocking=True, timeout=jobs.EDIT_QUEUE_WAIT_SECONDS):
+        raise HTTPException(503, "Editor is busy; try again shortly.")
+
+    try:
+        jobs.note_edit_started(job_id, index, out_path.name)
+        try:
+            _cutter.render_clip(src, clip["start"], clip["end"], ass_path, out_path,
+                               plan=clip.get("render_plan") or None, job_id=job_id)
+        except jobs.RenderTimeoutError:
+            raise HTTPException(504, f"Render exceeded its deadline.")
+        validation = jobs._validate_output(out_path, expect_audio=True)
+        if not validation.get("valid"):
+            raise RuntimeError(validation.get("error", "unknown"))
+    except Exception as e:
+        out_path.unlink(missing_ok=True)
+        if isinstance(e, HTTPException):
+            raise
+        raise HTTPException(500, f"Caption restyle failed: {e}")
+    finally:
+        jobs.note_edit_finished(job_id, index)
+        jobs._edit_semaphore.release()
+
+    clips_dir = config.CLIPS_DIR
+    clips_dir.mkdir(parents=True, exist_ok=True)
+    title = clip.get("title", f"clip_{index}")
+    safe = re.sub(r"[^\w\- ]", "", title).strip().replace(" ", "_") or f"clip_{index}"
+    dest = _unique_path(clips_dir, f"{safe}_styled.mp4")
+    shutil.copy2(str(out_path), str(dest))
+    out_path.unlink(missing_ok=True)
+
+    with jobs._lock:
+        j = jobs.JOBS.get(job_id)
+        if j is not None:
+            j.setdefault("edit_versions", []).append({
+                "version": f"v{int(time.time())}-{uuid.uuid4().hex[:6]}",
+                "schema": "clpz.caption.v1",
+                "created_at": time.time(),
+                "clip_index": index,
+                "kind": "caption_restyle",
+                "caption_config": cfg or None,
+                "words_corrected": _load_corrected_words(job_id) is not None,
+                "export": {"path": str(dest), "filename": dest.name,
+                           "duration": validation.get("duration")},
+            })
+            jobs._persist(j)
+
+    return {
+        "saved_to": str(dest),
+        "filename": dest.name,
+        "folder": str(clips_dir),
+        "message": "Restyled clip saved.",
+        "validation": {"duration": validation.get("duration")},
+    }
+
+
+@app.get("/api/languages")
+def list_languages():
+    """Language registry for the UI (transcription languages + RTL flags)."""
+    return {"languages": languages.LANGUAGES}
 
 
 @app.post("/api/jobs/clear")

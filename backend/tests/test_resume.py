@@ -103,7 +103,7 @@ def _fake_render(monkeypatch, calls):
         Path(out_path).write_bytes(b"fake-mp4-bytes")
         return None
 
-    def fake_build_ass(words, start, end, ass_path, margin_v=870, top_text=""):
+    def fake_build_ass(words, start, end, ass_path, margin_v=870, top_text="", language=None, style=None):
         calls.append(("ass", start, end))
         Path(ass_path).write_text("fake ass", encoding="utf-8")
         return Path(ass_path)

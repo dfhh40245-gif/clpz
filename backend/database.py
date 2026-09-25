@@ -165,7 +165,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     video TEXT NOT NULL DEFAULT '{}',
     clips TEXT NOT NULL DEFAULT '[]',
     timings TEXT NOT NULL DEFAULT '{}',
-    edit_versions TEXT NOT NULL DEFAULT '[]'
+    edit_versions TEXT NOT NULL DEFAULT '[]',
+    language TEXT NOT NULL DEFAULT '',
+    caption_config TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_user ON jobs(user_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_stage ON jobs(stage);
@@ -354,11 +356,26 @@ def _migrate_v4_edit_versions(conn: sqlite3.Connection) -> None:
                          (json.dumps(versions), job_id))
 
 
+def _migrate_v5_caption_language(conn: sqlite3.Connection) -> None:
+    """Caption customization + detected language columns on jobs (v5).
+
+    ``language``: transcript language detected by the pipeline (RTL-aware
+    caption rendering). ``caption_config``: the caption style config stored
+    from the caption editor. Both optional with safe defaults.
+    """
+    cols = _columns(conn, "jobs")
+    if "language" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN language TEXT NOT NULL DEFAULT ''")
+    if "caption_config" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN caption_config TEXT NOT NULL DEFAULT '{}'")
+
+
 _MIGRATIONS: list = [
     _migrate_v1_role,
     _migrate_v2_payment_amounts,
     _migrate_v3_scoped_idempotency,
     _migrate_v4_edit_versions,
+    _migrate_v5_caption_language,
 ]
 
 
@@ -934,8 +951,8 @@ def save_job(job: dict) -> None:
             "INSERT INTO jobs (id, user_id, input_type, url, stage, progress, "
             "created_at, started_at, completed_at, failed_at, cancelled_at, "
             "max_clips, top_text, error, error_code, completed_stages, "
-            "video, clips, timings, edit_versions) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "video, clips, timings, edit_versions, language, caption_config) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET "
             "user_id=excluded.user_id, stage=excluded.stage, progress=excluded.progress, "
             "started_at=excluded.started_at, completed_at=excluded.completed_at, "
@@ -943,7 +960,8 @@ def save_job(job: dict) -> None:
             "error=excluded.error, error_code=excluded.error_code, "
             "completed_stages=excluded.completed_stages, "
             "video=excluded.video, clips=excluded.clips, timings=excluded.timings, "
-            "edit_versions=excluded.edit_versions",
+            "edit_versions=excluded.edit_versions, "
+            "language=excluded.language, caption_config=excluded.caption_config",
             (
                 job.get("id"),
                 job.get("user_id"),
@@ -965,6 +983,8 @@ def save_job(job: dict) -> None:
                 json.dumps(job.get("clips", [])),
                 json.dumps(job.get("timings", {})),
                 json.dumps(job.get("edit_versions", [])),
+                job.get("language", "") or "",
+                json.dumps(job.get("caption_config", {}) or {}),
             ),
         )
         _safe_commit(conn)
@@ -1046,6 +1066,9 @@ def _row_to_job(row: sqlite3.Row) -> dict:
         "clips": json.loads(row["clips"]) if row["clips"] else [],
         "timings": json.loads(row["timings"]) if row["timings"] else {},
         "edit_versions": json.loads(row["edit_versions"]) if row["edit_versions"] else [],
+        "language": (row["language"] or "") if "language" in row.keys() else "",
+        "caption_config": (json.loads(row["caption_config"]) if row["caption_config"] else {})
+                          if "caption_config" in row.keys() else {},
     }
 
 

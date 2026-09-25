@@ -279,7 +279,8 @@ def test_v4_migration_imports_only_legacy_edit_history(isolated_data):
     db.close()
 
     upgraded = db.get_job(job_id)
-    assert db.schema_version() == 4
+    # Schema v5 (caption language/config) applies after v4 in the same run.
+    assert db.schema_version() == 5
     assert upgraded["stage"] == "cancelled"
     assert upgraded["edit_versions"] == [{"version": "legacy"}]
     db.close()
@@ -311,7 +312,7 @@ def test_failed_v4_migration_rolls_back_and_retries(isolated_data, monkeypatch):
         assert "edit_versions" not in {r[1] for r in raw.execute("PRAGMA table_info(jobs)")}
 
     migrations[3] = real_migration
-    assert db.schema_version() == 4
+    assert db.schema_version() == 5
 
 
 # ── Project archive with manifest ──────────────────────────────────
