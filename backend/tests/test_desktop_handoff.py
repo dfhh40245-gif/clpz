@@ -348,3 +348,20 @@ def test_chain_replay_after_burn_rejected_by_website(client, stub_website):
     r = client.post("/api/auth/device-link/poll", json={"state": state})
     assert r.status_code == 200 and r.json()["status"] == "pending"
     assert client.get("/api/auth/me").status_code == 401
+
+
+def test_repeated_handoffs_same_email_single_bonus(client, monkeypatch):
+    """Credit-authority pin: two independent approvals for the same website
+    email map to ONE local user with exactly ONE signup bonus — repeated
+    Continue-in-browser flows can never farm credits."""
+    import credits as _credits
+    monkeypatch.setattr(handoff.requests, "post",
+                        lambda *a, **k: _web_ok("farmer@example.com"))
+    balances = []
+    for _ in range(2):
+        state = client.post("/api/auth/device-link").json()["state"]
+        r = client.post("/api/auth/device-link/poll", json={"state": state})
+        assert r.status_code == 200 and r.json()["status"] == "ready"
+        balances.append(client.get("/api/credits/balance").json()["balance"])
+        client.post("/api/auth/logout")
+    assert balances == [_credits.SIGNUP_BONUS, _credits.SIGNUP_BONUS], balances

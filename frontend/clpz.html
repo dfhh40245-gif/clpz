@@ -235,7 +235,6 @@
     .nav-right{display:flex;align-items:center;gap:14px}
     .round-btn{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--rail-line);border-radius:50%;background:var(--rail-bg);color:var(--muted);font-size:17px;transition:background .18s,color .18s,border .18s}
     .round-btn:hover{color:var(--text);border-color:rgba(255,255,255,.16)}
-    #cloud-toggle{display:none}
     .user-badge{border:1px solid var(--rail-line);border-radius:999px;background:var(--rail-bg);padding:9px 14px}
     .user-badge .credits{color:var(--accent)}
 
@@ -526,7 +525,6 @@
       <a class="brand" href="#dashboard" data-nav="dashboard"><span>CLPZ</span></a>
       <div class="nav-right">
         <button type="button" class="round-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">☾</button>
-        <button type="button" class="quiet-btn" id="cloud-toggle">Cloud account</button>
         <div id="user-area"></div>
       </div>
     </header>
@@ -873,22 +871,6 @@
       <div style="text-align:center;margin-top:6px"><button class="quiet-btn" id="auth-skip" style="font-size:11px;color:var(--quiet)">Continue without account</button></div>
     </div>
   </div>
-  <div class="auth-modal" id="cloud-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-title">
-    <div class="auth-card">
-      <h2 id="cloud-title">Cloud account</h2>
-      <p>Link your website account to view its access. Local projects and processing stay on this device.</p>
-      <p id="cloud-status" role="status">Checking cloud account…</p>
-      <button type="button" class="secondary" id="cloud-start">Connect cloud account</button>
-      <div id="cloud-link-steps" hidden>
-        <p>Open <a id="cloud-website" target="_blank" rel="noopener noreferrer">your account page</a>, enter this state there, then paste the one-time code below.</p>
-        <p><strong>State:</strong> <code id="cloud-state"></code></p>
-        <label><span>One-time code</span><input id="cloud-code" type="text" autocomplete="off" aria-label="One-time code from website"></label>
-        <button type="button" class="primary" id="cloud-complete">Finish linking</button>
-      </div>
-      <button type="button" class="secondary" id="cloud-signout" hidden>Disconnect cloud account</button>
-      <button type="button" class="quiet-btn" id="cloud-close">Close</button>
-    </div>
-  </div>
   <div class="paywall" id="paywall">
     <span class="eyebrow gold">✦ Out of credits</span>
     <h1>You're out of credits.</h1>
@@ -910,7 +892,7 @@
   <script>
     const DESKTOP_MODE=new URLSearchParams(window.location.search).get('desktop')==='1';
     const WEBSITE='https://clpzit.vercel.app';
-    const state={jobId:null,job:null,file:null,poll:null,timerTick:null,timerStartedAt:null,modalClip:null,editorClip:null,captionWords:null,projects:[],user:null,authMode:'signup',cloud:null};
+    const state={jobId:null,job:null,file:null,poll:null,timerTick:null,timerStartedAt:null,modalClip:null,editorClip:null,captionWords:null,projects:[],user:null,authMode:'signup'};
     const $=(s,r=document)=>r.querySelector(s);
     const $$=(s,r=document)=>[...r.querySelectorAll(s)];
     const visibleStages=[
@@ -991,16 +973,13 @@
         const m=document.createElement('div');m.className='profile-menu';m.id='profile-menu';document.body.appendChild(m);
       }
       const m=$('#profile-menu');
-      const cloudLine=state.cloud&&state.cloud.linked
-        ?`<div class="pm-head"><strong>${esc(state.cloud.email||label)}</strong><small>${cr} credit${cr===1?'':'s'} · website account</small></div>`
-        :`<div class="pm-head"><strong>${esc(label)}</strong><small>${cr} credit${cr===1?'':'s'}</small></div>`;
-      m.innerHTML=cloudLine
+      m.innerHTML=`<div class="pm-head"><strong>${esc(label)}</strong><small>${cr} credit${cr===1?'':'s'}</small></div>`
         +`<button type="button" id="pm-manage">Manage account</button>`
         +`<button type="button" id="pm-logout">Log out</button>`;
       $('#avatar-btn').addEventListener('click',e=>{e.stopPropagation();toggleProfileMenu();});
       m.querySelector('#pm-manage').addEventListener('click',()=>{
         hideProfileMenu();
-        if(state.cloud&&state.cloud.linked&&window.clpzOpenWebsite)window.clpzOpenWebsite('/account');
+        if(state.user&&window.clpzOpenWebsite)window.clpzOpenWebsite('/account');
         else if(DESKTOP_MODE)showSiteAuth();else showAuthModal();
       });
       m.querySelector('#pm-logout').addEventListener('click',()=>{hideProfileMenu();logoutUser();});
@@ -1045,33 +1024,11 @@
     }
     async function logoutUser(){
       try{await api('/api/auth/logout',{method:'POST'});}catch(e){}
-      if(DESKTOP_MODE){try{await api('/api/cloud/signout',{method:'POST'});}catch(e){}state.cloud=null;}
       state.user=null;renderUserBadge();
       if(DESKTOP_MODE)showSiteAuth();
       toast('Logged out.');
     }
-    async function refreshCloudAccount(){
-      try{const data=await api('/api/cloud/account');
-        state.cloud={linked:true,email:state.user?.email||'',credits:data.credits};
-        const st=$('#cloud-status');
-        if(st)st.textContent=`Connected. Cloud credits: ${data.credits}. Subscription: ${data.subscription?.status||'none'}.`;
-        const so=$('#cloud-signout');if(so)so.hidden=false;
-      }catch(_){state.cloud={linked:false};}
-      if(state.user)renderUserBadge();
-    }
-    $('#cloud-toggle').addEventListener('click',()=>{$('#cloud-modal').classList.add('show');refreshCloudAccount();});
-    $('#cloud-close').addEventListener('click',()=>$('#cloud-modal').classList.remove('show'));
-    $('#cloud-start').addEventListener('click',async()=>{
-      try{const data=await api('/api/cloud/link/start',{method:'POST'});
-        $('#cloud-state').textContent=data.state;$('#cloud-website').href=data.website_url;
-        $('#cloud-link-steps').hidden=false;$('#cloud-status').textContent='Enter the state on the website, then paste its code here.';
-      }catch(error){$('#cloud-status').textContent=error.message;}
-    });
-    $('#cloud-complete').addEventListener('click',async()=>{
-      try{await api('/api/cloud/link/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('#cloud-code').value.trim()})});
-        $('#cloud-code').value='';$('#cloud-link-steps').hidden=true;await refreshCloudAccount();
-      }catch(error){$('#cloud-status').textContent=error.message;}
-    });
+    $('#siteauth-continue').addEventListener('click',beginWebsiteSignIn);
     // ── Website auth handoff (desktop): no local login form, ever ──
     let _handoffState=null;
     async function showSiteAuth(){
@@ -1123,7 +1080,6 @@
             $('#siteauth-modal').classList.remove('show');
             renderUserBadge();updateDashboard();
             toast(`Welcome${state.user.display_name?', '+state.user.display_name:''}!`);
-            refreshCloudAccount();
           }
         }catch(e){
           if(e.status===401){
@@ -1143,10 +1099,6 @@
       },2000);
     }
     $('#siteauth-continue').addEventListener('click',beginWebsiteSignIn);
-    $('#cloud-signout').addEventListener('click',async()=>{
-      try{await api('/api/cloud/signout',{method:'POST'});$('#cloud-status').textContent='Cloud account disconnected.';$('#cloud-signout').hidden=true;}
-      catch(error){$('#cloud-status').textContent=error.message;}
-    });
 
     // ── Timer ──
     function stopTimer(){clearInterval(state.timerTick);state.timerTick=null;}

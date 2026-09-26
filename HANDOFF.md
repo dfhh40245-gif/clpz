@@ -1,6 +1,87 @@
-# CLPZ Session Handoff — 2026-09-26 (update 15: product correction — website UX + auto-claim + return path)
+# CLPZ Session Handoff — 2026-09-26 (update 16: correction UX + protocol return + credit ruling)
 
-## THIS SESSION (update 15) — owner correction: no manual linking, no cloud/mobile/locally wording
+## THIS SESSION (update 16) — owner product correction, no visual redesign
+Working tree was clean at `18fa8d6`; no settled architecture re-litigated.
+
+### 16.1 Vercel deploy: BLOCKED (verified, exact owner action)
+Project linked (`clpz`); CLI installs/runs but reports Logged out; no token
+in env, auth files, or repo config; no deploy workflow. Deploy needs owner:
+`vercel login` then `vercel --prod` from the repo root (or dashboard git
+integration). Production measured still-old: new redeem/claim routes 404;
+`/account?desktop_link=` → 200 at `/login` (B-entry intact). Local commits
+(8 ahead of origin/main) are NOT pushed (standing prohibition).
+
+### 16.2 Website: manual linking deleted, auto-claim, wording swept
+- DELETED `device-link-form.tsx`; `/account` shows ACCOUNT/PLAN/CREDITS/
+  DOWNLOAD-Windows/SIGN OUT, plus the `DesktopHandoff` auto-claim view only
+  when `?desktop_link=` is present (server-side claim during render, then
+  "Signing you in…" + `DesktopReturn`). No state/code/claim buttons anywhere
+  (shared `lib/desktop-login.ts` used by page AND claim route).
+- Login continuity: `/login?desktop_link=` preserved through signed-in
+  redirect, AuthForm `next` (locked to `/account*`), OAuth callback guard.
+- Wording: Android card/links/delist notes removed (route file kept,
+  delisted); "creating locally"→neutral; mobile-menu CSS kept (a11y nav);
+  privacy/legal UNCHANGED (accurate). Verified: node --test 6/6, tsc clean,
+  eslint clean; final grep shows zero banned customer-facing strings outside
+  privacy-legal + API diagnostics.
+- `/api/cloud/*` routes untouched; desktop cloud-modal UI removed (§16.4).
+
+### 16.3 Return-to-desktop: clpz:// implemented + VERIFIED on hardware
+- Installer registers `clpz://` per-user (HKCU + `uninsdeletekey`; pinned by
+  release-toolchain test). Launcher `clpz://signin` focuses the running app
+  and exits without booting a backend (unit-tested parse/focus/gate).
+- Installed-build proof: registry values correct; live `CLPZ.exe
+  clpz://signin` → second process exited, no new app/server; close → zero
+  processes. Website shows "You're signed in. Return to CLPZ." fallback;
+  desktop polling remains the auth completer.
+
+### 16.4 Desktop cloud-modal REMOVED (§7 instruction, functional dead end)
+`#cloud-modal`, `#cloud-toggle`, all link/complete/signout wiring,
+`refreshCloudAccount`, and profile cloud-branches deleted from `clpz.html`
+(zero `cloud` references remain, any case). Backend `/api/cloud/*` +
+`cloud_identity.py` untouched. QA-21 re-green on the edited UI.
+
+### 16.5 CREDIT AUTHORITY ruling (from existing architecture, not invented)
+Determined per store: signup bonus = LOCAL SQLite, atomic exactly-once
+(`grant_signup_bonus_once`; concurrency covered); job charging = local;
+purchases = local (backend Dodo inbox); website display = Supabase
+`credit_accounts` (seeded 0 by `handle_new_user` trigger — the exact
+"Credits: 0" in the screenshot); desktop display = local. Handoff maps by
+email to ONE local user (reuse-tested) and CANNOT double-grant (new
+two-states-one-email bonus test pins balance == 1). True cross-system sync
+needs desktop Supabase write creds or a sync protocol — neither exists, so
+no sync was fabricated; the two concrete options are recorded for the
+owner below. Signup-bonus-1 contract intact.
+
+### 16.6 REAL BUG fixed: fulfillment responses double-counted under race
+New ×10 test flaked ~50%: initial paid branch reported `credits: amount`
+even when its fulfill lost to the crash-recovery branch (ledger always
+exactly-once). Fixed in `dodo.py` AND `gumroad.py` (report only what the
+call granted). ×10 stable 8/8; gumroad green.
+
+### 16.7 Installer rebuilt (NOT published — §8 gate)
+`packaging/out/CLPZ-Setup-Windows-x64.exe`, **287,889,828 B, sha256
+`93730929…e8b3cabde978a89`** (manifest finalized). Publish waits for
+production-auth pass. Fresh-install probe: mint 200, handoff JS present,
+cloud-modal absent, clean shutdown, port released.
+
+### 16.8 FULL SUITE: 498 passed, 1 pre-existing flake (reconfirmed)
+Only `test_worker_released_and_next_job_runs` (identical 15 s saturation
+signature); 3/3 standalone after. Focused: dodo 42, gumroad/ledger/sec 84,
+protocol/toolchain/lifecycle 30, handoff+QA slice 28.
+
+### Roadmap / owner actions
+(1) Deploy website (`vercel login` + `vercel --prod`); (2) Cases A/B/C with
+real credentials post-deploy; (3) credit-authority pick: (i) desktop writes
+a Supabase balance mirror (needs desktop creds + RLS), or (ii) website
+credits panel becomes entitlement-only while desktop holds spendable
+balance; (4) approve publishing 93730929…; (5) Dodo sandbox creds (list in
+update 14, unchanged — all still MISSING, verified again this session).
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 15) — product correction (see below)
 Manual owner test of the production site showed the cloud-era account page
 (DeviceLinkForm state/code, "cloud account", Android APK, "creating
 locally"). All removed/rewritten; desktop_link is now a zero-action
