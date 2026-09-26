@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#09090b" />
   <title>CLPZ — Your studio</title>
   <style>
-    :root { color-scheme:dark; --bg:#0a0a0b; --surface:#141416; --surface-2:#1a1a1d; --line:#232327; --text:#f2f1ee; --muted:#a2a2a8; --quiet:#6d6d74; --gold:#e9e7e2; --gold-dark:#131315; --green:#8fae97; --red:#f87171; }
+    :root { color-scheme:dark; --bg:#050505; --surface:#121010; --surface-2:#1a1614; --line:#262019; --text:#f5efe5; --muted:#a89e91; --quiet:#6f665c; --accent:#e29742; --accent-soft:rgba(226,151,66,.14); --gold:#e29742; --gold-dark:#14100b; --green:#9db5a0; --red:#f87171; }
     *{box-sizing:border-box;margin:0;padding:0;} html{min-height:100%;background:var(--bg);}    body{min-width:320px;min-height:100vh;color:var(--text);background:var(--bg);font-family:'Inter',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;}
     button,input{font:inherit;} button{cursor:pointer;} button:disabled{cursor:not-allowed;opacity:.5;}
     a{color:inherit;text-decoration:none;} ul{list-style:none;}
@@ -212,87 +212,204 @@
   </style>
 
   <style id="studio-refinement">
-    :root{--bg:#09090a;--surface:#141416;--surface-2:#1b1b1e;--line:#28282c;--text:#f2f1ee;--muted:#a4a4a9;--quiet:#87878d;--gold:#e9e7e2;--green:#9db5a0}
-    ::selection{background:var(--gold);color:#111} :focus-visible{outline:2px solid var(--gold);outline-offset:4px}
-    button,a,input{touch-action:manipulation} button{min-height:40px} .primary,.secondary{border-radius:11px;padding:12px 19px}.primary:hover{background:#ffd494}
-    #cloud-state{overflow-wrap:anywhere;user-select:all}#cloud-modal .auth-card{max-height:90vh;overflow:auto}#cloud-link-steps{margin-block:16px}#cloud-link-steps a{color:var(--gold);text-decoration:underline}
-    .topbar{height:76px;padding-inline:32px;background:#0e0e0f;backdrop-filter:none}.brand{font-size:24px;letter-spacing:-1px}.brand-mark{width:40px;height:40px;background:var(--gold);color:#131315;border:0;border-radius:13px}
-    .nav{gap:7px}.nav button{padding:11px 20px}.nav button.active{background:#242428;color:var(--text)}.nav button.active:before{content:"";display:inline-block;width:5px;height:5px;background:var(--text);border-radius:50%;margin-right:9px}
-    .container{width:min(1240px,100%);padding:50px 38px 72px}.dash-hero{margin-bottom:28px}.dash-hero h1{font-size:clamp(34px,4vw,48px);font-weight:600;letter-spacing:-2px;line-height:1.16}.dash-hero p{max-width:650px;font-size:15px;margin-top:8px}
-    .studio-eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:2px;color:var(--gold);font-weight:650;margin-bottom:14px}
-    .stat-row{gap:0;border-bottom:1px solid var(--line);padding-bottom:26px;margin-bottom:32px}.stat{background:none;border:0;border-radius:0;padding:0 30px;border-left:1px solid var(--line)}.stat:first-child{border:0;padding-left:0}.stat strong{font-size:25px;margin-top:2px}.stat small{font-family:inherit;font-size:11px;letter-spacing:0;text-transform:none}.desktop-mode .stat-row{grid-template-columns:180px 180px}.desktop-mode .stat:nth-child(2){border:0;padding-left:0}
-    .quick-forge{padding:30px;border:1px solid var(--line);border-radius:22px;background:linear-gradient(120deg,rgba(255,255,255,.03),transparent 70%),var(--surface);margin-bottom:48px}
-    .quick-forge h2{font-size:24px;font-weight:600}.quick-forge .section-head p{margin-top:4px}.link-box{border-radius:12px;background:#111112;padding:7px 8px 7px 18px}.link-box:focus-within{border-color:var(--gold)}.link-box input::placeholder{color:#8a8a90}.link-icon{color:var(--gold)}
-    .upload-box{min-height:165px;background:rgba(9,9,10,.45);border-color:#3a3a40;border-radius:14px}.upload-icon{color:var(--muted);border:0;background:rgba(255,255,255,.05);width:44px;height:44px;border-radius:14px}.upload-box h3{font-size:16px;font-weight:500}.allowed{text-align:center;letter-spacing:1px;margin-top:15px}.or{margin:18px 0}
-    .section-head h2{font-size:24px;font-weight:600;letter-spacing:-.6px}.section-head p{margin-top:5px}.project-grid{gap:20px}.project{border-radius:17px}.project-visual{height:130px;background:linear-gradient(145deg,#252b25,#191c1a)}.project-body{padding:19px}.project-body>div{min-width:0}.project-body strong{font-size:14px}.project-body small{margin-top:7px}
-    .project-visual img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.55}.project-visual span,.project-visual small{position:relative;z-index:1}.project-visual small{position:absolute;background:#101212d9;padding:5px 9px;border-radius:7px}.project-visual span{background:#101212c9}
-    .clip-grid{gap:20px}.clip-card{border-radius:16px}.clip-media{max-height:340px}.clip-info{padding:17px}.clip-title{font-size:14px}.clip-time{margin-top:7px}.clip-actions{margin-top:16px}.clip-actions .edit{background:var(--gold);color:#111}
-    .empty{min-height:170px;border-style:solid;background:transparent;border-radius:18px}.empty-icon{color:var(--muted)}.empty h3{font-weight:500}.processing{padding-top:55px}.processing h1{font-weight:600}.process-card{padding:28px;border-radius:20px}.stage{padding:13px 10px}.stage.active{background:rgba(255,255,255,.04)}.timer{padding:14px 0}.bar{height:5px}.settings-grid{gap:18px}.setting{padding:24px;border-radius:16px}
-    .library-tools{display:flex;gap:16px;align-items:center;margin-top:30px}.library-search{width:100%;max-width:420px;padding:13px 17px;background:var(--surface);border:1px solid var(--line);border-radius:11px;color:var(--text)}.library-count{color:var(--muted);font-size:12px}.search-empty{padding:35px;color:var(--muted);text-align:center;grid-column:1/-1}
-    .editor-top{min-height:80px;padding:16px 28px;background:#141616}.editor-title{font-size:15px}.editor-main{grid-template-columns:260px minmax(0,1fr) 240px;min-height:calc(100vh - 80px)}.editor-tools,.editor-info{padding:25px}.tool-buttons{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:13px 0 30px}.tool-btn{padding:12px 10px;text-align:center;border:1px solid var(--line);border-radius:10px}.tool-btn.active{border-color:#6d5732;background:#302719;color:#ffd493}
-    .tool-label{font-family:inherit;font-size:10px;letter-spacing:1.5px}.prop-panel{margin-top:22px}.prop-label{font-size:12px;margin-top:18px;margin-bottom:12px}.editor-preview{padding:35px;background:#080909;min-width:0;position:relative}.editor-preview video{max-height:70vh;box-shadow:0 12px 40px #000;border-radius:12px}
-    .editor-hint{font-size:11px;color:var(--muted);line-height:1.7;margin-top:18px}.editor-saved{font-size:10px;color:var(--green);font-weight:400;margin-top:3px;letter-spacing:0}.editor-name{min-width:0;text-align:center}.editor-tools input[type=range]{height:5px;margin:10px 0 14px}.editor-tools input[type=range]::-webkit-slider-thumb{width:17px;height:17px;background:var(--gold)}
-    .caption-sample{line-height:1.8;padding:16px;border-radius:12px;background:#202321;font-size:14px}.caption-facts{line-height:1.8}.modal-card{border-radius:22px}.close{width:42px;height:42px}.modal-side{padding-top:60px}
-    .toast{max-width:min(600px,calc(100% - 32px));border-radius:12px;padding:15px 22px;line-height:1.6}.keyboard-note{color:var(--quiet);font-size:11px;margin-top:28px;line-height:1.8}
-    @media(min-width:1400px){.topbar{padding-inline:max(38px,calc((100vw - 1164px)/2))}}
-    @media(max-width:950px){.editor-main{grid-template-columns:225px minmax(0,1fr)}.editor-info{grid-column:1/-1;border-top:1px solid var(--line);border-left:0;display:grid;grid-template-columns:1fr 2fr;gap:20px}.editor-info .tool-label{grid-column:1/-1}.editor-tools{padding:20px}.container{padding-inline:26px}.project-grid{gap:14px}}
-    @media(max-width:650px){.topbar{height:auto;min-height:76px;padding:15px 18px;flex-wrap:wrap;gap:14px}.nav{order:3;width:100%;justify-content:space-between}.nav button{flex:1}.container{padding:32px 18px}.dash-hero h1{font-size:34px}.quick-forge{padding:20px}.link-box{flex-wrap:wrap;border-radius:12px}.link-box .primary{width:100%}.editor-main{display:flex;flex-direction:column}.editor-preview{order:-1;padding:20px}.editor-tools{max-height:none;border-right:0}.editor-top{gap:9px;padding:12px;flex-wrap:wrap}.editor-top .secondary{padding:9px}.editor-top .primary{padding:9px 13px}.editor-name{max-width:140px}.editor-preview video{height:45vh}.project-grid{grid-template-columns:1fr 1fr}.clip-grid{grid-template-columns:1fr 1fr}.desktop-mode .stat-row{grid-template-columns:1fr 1fr}.selected-file{flex-wrap:wrap}.selected-file .file-details{flex-basis:65%}.library-tools{flex-wrap:wrap}}
-    @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+    /* -- Reference UI system (docs/ui-checks reference) --
+       near-black bg, warm ambient glow, cream text, amber accent,
+       floating icon rail, phone-centered hero. */
+    :root{--rail-bg:rgba(16,13,10,.72);--rail-line:rgba(255,255,255,.08)}
+    ::selection{background:var(--accent);color:#14100b}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+    button,a,input{touch-action:manipulation} button{min-height:40px}
+    html,body{background:var(--bg)}
+    body{background:
+      radial-gradient(900px 520px at 50% 34%, rgba(146,84,26,.20), rgba(74,44,14,.10) 42%, rgba(5,5,5,0) 72%),
+      radial-gradient(1400px 900px at 50% 55%, rgba(56,34,14,.28), rgba(5,5,5,0) 70%),
+      var(--bg);
+      background-attachment:fixed}
+
+    /* Topbar: transparent overlay brand + round controls */
+    .topbar{position:fixed;top:0;left:0;right:0;z-index:30;height:84px;padding:0 44px;display:flex;align-items:center;justify-content:space-between;border:0;background:transparent;backdrop-filter:none;pointer-events:none}
+    .topbar>*{pointer-events:auto}
+    .brand{font-size:27px;font-weight:800;letter-spacing:.02em;color:#f5efe5}
+    .brand-mark{display:none}
+    .nav{display:none}
+    .nav-right{display:flex;align-items:center;gap:14px}
+    .round-btn{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--rail-line);border-radius:50%;background:var(--rail-bg);color:var(--muted);font-size:17px;transition:background .18s,color .18s,border .18s}
+    .round-btn:hover{color:var(--text);border-color:rgba(255,255,255,.16)}
+    #cloud-toggle{display:none}
+    .user-badge{border:1px solid var(--rail-line);border-radius:999px;background:var(--rail-bg);padding:9px 14px}
+    .user-badge .credits{color:var(--accent)}
+
+    /* Floating rail */
+    .rail{position:fixed;z-index:30;left:34px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px;padding:12px 10px;border:1px solid var(--rail-line);border-radius:999px;background:var(--rail-bg)}
+    .rail button{position:relative;display:grid;place-items:center;width:46px;height:46px;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:19px;transition:background .18s,color .18s}
+    .rail button:hover{color:var(--text);background:rgba(255,255,255,.06)}
+    .rail button.active{color:var(--accent);background:radial-gradient(closest-side, rgba(226,151,66,.22), rgba(226,151,66,.08))}
+    .rail button::after{content:attr(data-tip);position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%);white-space:nowrap;border:1px solid var(--rail-line);border-radius:8px;background:#171310;color:var(--text);font-size:11px;padding:5px 10px;opacity:0;pointer-events:none;transition:opacity .15s}
+    .rail button:hover::after{opacity:1}
+    .shell{padding-left:0}
+    main{padding-left:110px;padding-right:44px}
+
+    /* Buttons: clean, warm accent for primary */
+    .primary{color:#14100b;background:var(--accent);border-radius:999px}
+    .primary:hover{background:#efa74d}
+    .secondary{border:1px solid var(--line);color:var(--text);background:rgba(255,255,255,.03)}
+    .secondary:hover{background:rgba(255,255,255,.07)}
+    .quiet-btn:hover{color:#fff;background:rgba(255,255,255,.06)}
+
+    /* -- HOME = the reference composition -- */
+    .container{width:min(1240px,100%);padding:0 38px 60px}
+    .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative;padding-top:40px}
+    .hero-eyebrow{display:inline-flex;align-items:center;gap:12px;color:var(--accent);font:650 11px 'Inter',system-ui,sans-serif;letter-spacing:.34em;text-transform:uppercase}
+    .hero-eyebrow::before{content:"";width:34px;height:1px;background:var(--accent);opacity:.8}
+    .hero-title{margin:18px 0 0;font-size:clamp(44px,6vw,74px);font-weight:600;letter-spacing:-.03em;line-height:1.06;color:#f5efe5}
+    .hero-title em{font-style:normal;color:var(--accent)}
+    .hero-sub{margin:14px 0 0;color:var(--muted);font-size:16px}
+    .hero-stage{position:relative;margin-top:34px;display:flex;align-items:center;justify-content:center;gap:clamp(28px,6vw,96px)}
+    .hero-side-label{display:flex;align-items:center;gap:12px;color:var(--accent);font:650 10px 'Inter',system-ui,sans-serif;letter-spacing:.3em;text-transform:uppercase;text-align:left;line-height:1.9}
+    .hero-side-label::before{content:"";width:22px;height:1px;background:var(--accent);flex:0 0 auto}
+    .hero-steps{display:flex;flex-direction:column;gap:18px;font:600 11px 'Inter',system-ui,sans-serif;letter-spacing:.28em;text-transform:uppercase;color:#8d8478;text-align:left}
+    .hero-steps span:first-child{color:#c9bfae}
+    .phone{position:relative;width:250px;aspect-ratio:9/19;border-radius:38px;border:1px solid #2c2620;background:#0b0a09;box-shadow:0 40px 90px rgba(0,0,0,.65), inset 0 0 0 6px #16120e;overflow:hidden}
+    .phone .phone-notch{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);width:78px;height:20px;border-radius:12px;background:#050505}
+    .phone video,.phone .phone-empty{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:cover;border-radius:30px;background:
+      radial-gradient(140px 180px at 50% 38%, rgba(120,70,25,.30), rgba(10,8,6,0) 70%), #0a0908}
+    .phone-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#8d8478}
+    .phone-caption{position:absolute;z-index:2;left:0;right:0;bottom:20%;text-align:center;font:800 15px 'Inter',system-ui,sans-serif;letter-spacing:.02em;text-transform:uppercase;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)}
+    .phone-caption b{color:var(--accent)}
+    .phone-bar{position:absolute;z-index:2;left:22px;right:22px;bottom:14px}
+    .phone-bar .track{height:3px;border-radius:99px;background:rgba(255,255,255,.18)}
+    .phone-bar .track i{display:block;width:28%;height:100%;border-radius:inherit;background:var(--accent)}
+    .phone-meta{display:flex;justify-content:space-between;margin-top:7px;color:#b6ac9d;font:600 10px ui-monospace,Consolas,monospace;letter-spacing:.06em}
+    .hero-import{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:12px;z-index:5;width:min(560px,92%)}
+    .hero-url{display:flex;align-items:center;gap:8px;width:100%;padding:6px 6px 6px 16px;border:1px solid var(--rail-line);border-radius:999px;background:rgba(12,10,8,.85)}
+    .hero-url input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font-size:13px;padding:9px 0}
+    .hero-url input::placeholder{color:#7c7368}
+    .hero-or{display:flex;align-items:center;gap:10px;color:var(--quiet);font:600 9px ui-monospace,monospace;letter-spacing:.24em;text-transform:uppercase}
+    .hero-or::before,.hero-or::after{content:"";height:1px;width:46px;background:var(--line)}
+    .hero-actions{display:flex;gap:10px;align-items:center}
+    .hero-footer{position:absolute;left:0;right:0;bottom:26px;display:flex;flex-direction:column;align-items:center;gap:10px;color:#7c7368;font:600 10px 'Inter',system-ui,sans-serif;letter-spacing:.34em;text-transform:uppercase}
+    .hero-footer::before{content:"";width:1px;height:26px;background:var(--accent);opacity:.8}
+
+    /* Stats: quiet inline strip under hero (visible on scroll) */
+    .stat-row{margin-top:56px;grid-template-columns:repeat(4,1fr)}
+    .stat{border:1px solid var(--line);border-radius:14px;background:rgba(18,16,16,.7);padding:16px 20px}
+    .stat.gold strong,.stat strong{color:var(--text)}
+    .stat.gold small{color:var(--accent)}
+
+    .studio-eyebrow{display:none}
+    .dash-hero{display:none}
+
+    /* Quick forge: hidden on home (import lives in the hero); kept for compat */
+    .quick-forge{display:none}
+    .hero-import .error{position:absolute;top:100%;margin-top:8px}
+
+    /* Sections below the hero keep the calm look */
+    .section-head h2{font-size:22px;letter-spacing:-.4px}
+    .project-visual{background:linear-gradient(145deg,#221a12,#141010)}
+    .project-visual span{color:var(--accent)}
+    .clip-actions .edit{background:var(--accent);color:#14100b}
+    .tool-btn.active{border-color:rgba(226,151,66,.5);background:rgba(226,151,66,.12);color:#f0c58a}
+    input[type=range]::-webkit-slider-thumb{background:var(--accent)}
+    .bar i{background:var(--accent)}
+    .stage.active .stage-mark{border-color:rgba(226,151,66,.5);color:var(--accent);background:var(--accent-soft)}
+    .timer-value{color:var(--accent)}
+    .link-box:focus-within,.hero-url:focus-within{border-color:rgba(226,151,66,.55)}
+    .modal-actions a{color:#14100b;background:var(--accent)}
+    .eyebrow.gold,.pill.gold{color:#f0c58a;border-color:rgba(226,151,66,.3);background:rgba(226,151,66,.08)}
+    .stage .stage-detail{color:var(--accent)}
+    .caption-sample{background:rgba(255,255,255,.04)}
+
+    .empty{background:rgba(18,16,16,.6)}
+
+    /* processing/settings/projects get vertical rhythm under the rail */
+    .processing{padding-top:120px}
+    #view-projects,#view-settings,#view-clips,#view-templates{padding-top:110px}
+    /* hero centers on the WINDOW, not the rail-shifted main column */
+    #view-dashboard .hero{margin-left:-110px}
+
+    @media(max-width:900px){
+      .rail{left:12px;padding:8px 6px}
+      .rail button{width:40px;height:40px;font-size:17px}
+      main{padding-left:70px;padding-right:16px}
+      .topbar{padding:0 18px}
+      .hero-stage{gap:18px}
+      .hero-side-label{display:none}
+      .hero-steps{display:none}
+      .hero-import{bottom:70px}
+    }
   </style>
 
 </head>
 <body>
   <div class="shell" id="shell">
     <header class="topbar" id="topbar">
-      <a class="brand" href="#dashboard" data-nav="dashboard"><span class="brand-mark">✂</span><span>CLPZ</span></a>
-      <nav class="nav" aria-label="Primary">
-        <button data-nav="dashboard" class="active">Dashboard</button>
-        <button data-nav="projects">Projects</button>
-        <button data-nav="settings">Settings</button>
-      </nav>
+      <a class="brand" href="#dashboard" data-nav="dashboard"><span>CLPZ</span></a>
       <div class="nav-right">
+        <button type="button" class="round-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">☾</button>
         <button type="button" class="quiet-btn" id="cloud-toggle">Cloud account</button>
         <div id="user-area"></div>
       </div>
     </header>
+    <nav class="rail" aria-label="Primary">
+      <button data-nav="dashboard" class="active" data-tip="Home" aria-label="Home">⌂</button>
+      <button data-nav="projects" data-tip="Projects" aria-label="Projects">▣</button>
+      <button data-nav="templates" data-tip="Caption styles" aria-label="Caption styles">▦</button>
+      <button data-nav="settings" data-tip="Settings" aria-label="Settings">⚙</button>
+    </nav>
 
     <main>
       <!-- ── Dashboard ─────────────────────────────────── -->
       <section class="view active" id="view-dashboard">
-        <div class="container">
-          <div class="dash-hero">
-            <span class="studio-eyebrow">YOUR PERSONAL VIDEO STUDIO</span><h1 id="dash-greeting">Something worth sharing.</h1>
-            <p>Bring in a recording. Find the moments. Make them your own.</p>
-          </div>
+        <div class="hero">
+          <span class="hero-eyebrow">Desktop Video Studio</span>
+          <h1 class="hero-title">Find the clip<br>inside the <em>video.</em></h1>
+          <p class="hero-sub">Transcribed. Cut. Reframed. Captioned. On your device.</p>
 
-          <!-- Stats row -->
-          <div class="stat-row" id="stat-row">
-            <div class="stat gold"><small>Credits</small><strong id="stat-credits">—</strong></div>
-            <div class="stat"><small>Projects</small><strong id="stat-projects">0</strong></div>
-            <div class="stat green"><small>Clips made</small><strong id="stat-clips">0</strong></div>
-            <div class="stat"><small>Cost per forge</small><strong id="stat-cost">1</strong></div>
-          </div>
-
-          <!-- Quick forge -->
-          <div class="quick-forge">
-            <div class="section-head"><div><h2>Start with a video.</h2><p>A conversation, a story, a spark. Give it a shorter life.</p></div></div>
-            <div style="margin-top:16px">
-              <div class="link-box"><span class="link-icon">↗</span><input id="url" type="url" inputmode="url" placeholder="Paste YouTube URL..." aria-label="YouTube URL"><button id="forge-url" class="primary">Create clips ↗</button></div>
-              <div class="or">or</div>
-              <input id="file" type="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-msvideo,video/*" hidden>
-              <button class="upload-box" id="upload-box" type="button"><span class="upload-icon">↑</span><h3>Drop a video here</h3><p>or click to browse</p></button>
-              <div class="selected-file" id="selected-file"><span class="file-badge">▣</span><div class="file-details"><strong id="file-name"></strong><span id="file-size"></span></div><button class="quiet-btn" id="change-file" type="button">Change</button><button class="quiet-btn" id="remove-file" type="button" aria-label="Remove selected video">×</button><button class="primary" id="forge-file" type="button">Create clips</button></div>
-              <p class="allowed">MP4 · MOV · MKV · WebM · AVI</p>
+          <div class="hero-stage">
+            <div class="hero-side-label">From long form<br>to short form</div>
+            <div class="phone" id="hero-phone">
+              <div class="phone-notch"></div>
+              <div class="phone-empty" id="phone-empty">
+                <span style="font-size:22px">✂</span>
+                <span style="font:600 10px 'Inter',sans-serif;letter-spacing:.22em;text-transform:uppercase">Your clip appears here</span>
+              </div>
+              <div class="phone-caption">This <b>changed</b> everything</div>
+              <div class="phone-bar"><div class="track"><i></i></div>
+                <div class="phone-meta"><span>00:12 / 00:45</span><span>⛶</span></div>
+              </div>
             </div>
+            <div class="hero-steps">
+              <span>Transcribe</span><span>Find moments</span><span>Cut &amp; reframe</span><span>Add captions</span><span>Export</span>
+            </div>
+          </div>
+
+          <div class="hero-import">
+            <div class="hero-url"><input id="url" type="url" inputmode="url" placeholder="Paste a YouTube link..." aria-label="YouTube URL"><button id="forge-url" class="primary">Create clips</button></div>
+            <div class="hero-or">or</div>
+            <div class="hero-actions">
+              <input id="file" type="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-msvideo,video/*" hidden>
+              <button class="secondary" id="upload-box" type="button">↑ Import a video file</button>
+              <span class="allowed" style="margin:0">MP4 · MOV · MKV · WebM · AVI</span>
+            </div>
+            <div class="selected-file" id="selected-file"><span class="file-badge">▣</span><div class="file-details"><strong id="file-name"></strong><span id="file-size"></span></div><button class="quiet-btn" id="change-file" type="button">Change</button><button class="quiet-btn" id="remove-file" type="button" aria-label="Remove selected video">×</button><button class="primary" id="forge-file" type="button">Create clips</button></div>
             <div class="error" role="alert" id="error"></div>
           </div>
 
-          <!-- Recent projects -->
-          <div class="section-head"><div><h2>Recent projects</h2><p>Pick up where your ideas left off.</p></div><button class="secondary" data-nav="projects">View all</button></div>
-          <div class="project-grid" id="dash-projects"></div>
-          <div class="empty" id="dash-projects-empty" style="display:none"><span class="empty-icon">▣</span><h3>No projects yet</h3><p>Paste a YouTube URL or upload a video above to get started.</p></div>
+          <div class="hero-footer">Built for creators</div>
+        </div>
 
-          <!-- Recent clips -->
+        <div class="container">
+          <div class="stat-row" id="stat-row">
+            <div class="stat gold"><small>Credits</small><strong id="stat-credits">—</strong></div>
+            <div class="stat"><small>Projects</small><strong id="stat-projects">0</strong></div>
+            <div class="stat"><small>Clips made</small><strong id="stat-clips">0</strong></div>
+            <div class="stat"><small>Cost per clip</small><strong id="stat-cost">1</strong></div>
+          </div>
+
+          <div class="section-head" style="margin-top:36px"><div><h2>Recent projects</h2><p>Pick up where your ideas left off.</p></div><button class="secondary" data-nav="projects">View all</button></div>
+          <div class="project-grid" id="dash-projects"></div>
+          <div class="empty" id="dash-projects-empty" style="display:none"><span class="empty-icon">▣</span><h3>No projects yet</h3><p>Import a video above to get started.</p></div>
+
           <div class="section-head" style="margin-top:36px"><div><h2>Recent clips</h2><p>Ready to refine, export, and share.</p></div></div>
           <div class="clip-grid" id="dash-clips"></div>
           <div class="empty" id="dash-clips-empty" style="display:none"><span class="empty-icon">✂</span><h3>No clips yet</h3><p>Your first clips will appear here. Import a video above to start.</p></div>
@@ -338,6 +455,13 @@
         <div class="container">
           <div class="section-head"><div><h2>Your workspace</h2><p>Check that your device is ready to create.</p></div><button class="secondary" id="refresh-diagnostics">Refresh</button></div>
           <div class="settings-grid" id="diagnostics"></div>
+        </div>
+      </section>
+      <!-- ── Templates (caption styles) ──────────────── -->
+      <section class="view" id="view-templates">
+        <div class="container">
+          <div class="section-head"><div><h2>Caption styles</h2><p>Defaults for new clips. Fine-tune per clip in the editor.</p></div></div>
+          <div class="settings-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))" id="template-grid"></div>
         </div>
       </section>
     </main>
@@ -519,7 +643,7 @@
     function toast(m){clearTimeout(toastTimer);const el=$('#toast');el.textContent=m;el.classList.add('show');toastTimer=setTimeout(()=>el.classList.remove('show'),3400);}
     function showError(m){const el=$('#error');el.textContent=m;el.classList.add('show');}
     function clearError(){$('#error').classList.remove('show');}
-    function showPaywall(){$$('.view').forEach(v=>v.classList.remove('active'));$('#paywall').classList.add('show');$('#topbar').style.display='';}
+    function showPaywall(){if(DESKTOP_MODE){toast('You are out of credits. More credits are coming soon — sign in on the website to manage your plan.');return;}$$('.view').forEach(v=>v.classList.remove('active'));$('#paywall').classList.add('show');$('#topbar').style.display='';}
     function hidePaywall(){$('#paywall').classList.remove('show');showView('dashboard');}
 
 
@@ -613,12 +737,33 @@
     function startTimer(j){stopTimer();$('#timer').className='timer';state.timerStartedAt=j?.started_at||(Date.now()/1000);updateTimer();state.timerTick=setInterval(updateTimer,1000);}
 
     // ── Navigation ──
-    function showView(n){clearInterval(state.poll);state.poll=null;stopTimer();$$('.view').forEach(v=>v.classList.remove('active'));const v=$(`#view-${n}`);if(v)v.classList.add('active');$$('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===n));$('#topbar').style.display='';$('#editor').classList.remove('show');document.title='CLPZ — '+({dashboard:'Studio',projects:'Projects',settings:'Workspace',clips:'Your clips',processing:'Creating clips'}[n]||'Studio');if(n==='dashboard')updateDashboard();if(n==='projects')loadProjects();if(n==='settings')loadDiagnostics();window.scrollTo({top:0,behavior:'smooth'});}
+    function showView(n){clearInterval(state.poll);state.poll=null;stopTimer();$$('.view').forEach(v=>v.classList.remove('active'));const v=$(`#view-${n}`);if(v)v.classList.add('active');$$('.nav button,.rail button').forEach(b=>b.classList.toggle('active',b.dataset.nav===n));$('#topbar').style.display='';$('#editor').classList.remove('show');document.title='CLPZ — '+({dashboard:'Studio',projects:'Projects',templates:'Caption styles',settings:'Settings',clips:'Your clips',processing:'Creating clips'}[n]||'Studio');if(n==='dashboard')updateDashboard();if(n==='projects')loadProjects();if(n==='templates')renderTemplates();if(n==='settings')loadDiagnostics();window.scrollTo({top:0,behavior:'smooth'});}
+
+    // ── Templates (caption presets) ──
+    const CAP_PRESETS=[
+      {id:'clean',name:'Clean',desc:'White text, soft shadow — works everywhere'},
+      {id:'bold',name:'Bold',desc:'Heavy weight, punchy highlight word'},
+      {id:'minimal',name:'Minimal',desc:'Small, quiet, lower third'},
+      {id:'subtitle',name:'Subtitle',desc:'Classic film-style readable lines'},
+      {id:'highlight',name:'Highlight',desc:'Amber key word, calm rest'},
+      {id:'creator',name:'Creator',desc:'Big centered social-ready captions'},
+      {id:'boxed',name:'Boxed',desc:'Backed plate for busy footage'},
+    ];
+    function renderTemplates(){
+      const g=$('#template-grid');if(!g)return;
+      let saved={};try{saved=JSON.parse(localStorage.getItem('clpz.defaultCapCfg')||'{}');}catch(_){}
+      g.innerHTML=CAP_PRESETS.map(p=>`<button class="setting template-card ${saved.preset===p.id?'good':''}" data-preset="${p.id}" style="text-align:left;cursor:pointer"><small>${p.name}${saved.preset===p.id?' · default':''}</small><strong style="white-space:normal;overflow:visible;text-transform:none;font-size:12px;color:var(--muted);margin-top:6px">${p.desc}</strong></button>`).join('');
+      $$('.template-card',g).forEach(b=>b.addEventListener('click',()=>{localStorage.setItem('clpz.defaultCapCfg',JSON.stringify({preset:b.dataset.preset,enabled:true}));renderTemplates();toast(`${b.querySelector('small').textContent.split(' ·')[0]} is now your default caption style.`);}));
+    }
+
+    // ── Theme toggle (light is secondary; dark is the product default) ──
+    function applyTheme(t){document.documentElement.style.colorScheme=t==='light'?'light':'dark';document.body.classList.toggle('light-theme',t==='light');localStorage.setItem('clpz.appTheme',t);}
+    $('#theme-toggle')?.addEventListener('click',()=>{applyTheme(document.body.classList.contains('light-theme')?'dark':'light');});
+    try{if(localStorage.getItem('clpz.appTheme')==='light')applyTheme('light');}catch(_){}
 
     // ── Dashboard ──
     async function updateDashboard(){
       // Greeting
-      if(state.user){$('#dash-greeting').textContent=`Welcome back, ${state.user.display_name||state.user.email.split('@')[0]}.`;}
       // Credits
       try{const c=await api('/api/credits/balance');$('#stat-credits').textContent=c.balance;$('#stat-cost').textContent=c.cost_per_forge;if(state.user)state.user.credits=c.balance;}catch(_){}
       // Projects & clips (task 19: paginated lightweight summaries)
@@ -718,13 +863,7 @@
     if(DESKTOP_MODE){
       document.body.classList.add('desktop-mode');
       const hideDesktopOnly=()=>{
-        const ids=['auth-modal','paywall','stat-credits','stat-cost'];
-        ids.forEach(id=>{const el=document.getElementById(id);if(el){el.style.display='none';}});
-        const statCredits=document.getElementById('stat-credits');
-        const statCost=document.getElementById('stat-cost');
-        if(statCredits?.parentElement) statCredits.parentElement.style.display='none';
-        if(statCost?.parentElement) statCost.parentElement.style.display='none';
-        const area=document.getElementById('user-area');if(area) area.style.display='none';
+        const el=document.getElementById('paywall');if(el) el.style.display='none';
       };
       hideDesktopOnly();
     }
