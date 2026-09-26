@@ -1,4 +1,53 @@
-# CLPZ Session Handoff — 2026-09-26 (update 3: reference UI + public download)
+# CLPZ Session Handoff — 2026-09-26 (update 4: UI+AUTH finalization per user feedback)
+
+## THIS SESSION (commit 5d4f7a4) — user tested the installed app and rejected the UI
+User's directives (screenshot-vs-reference test): the reference image
+(docs/ui-checks/reference-home.png) is the source of truth; no controls over the
+phone; no stat cards; no local login form; visual caption templates; customer-only
+settings; Captions On/Off; responsive at 1366x768/1536x864/1920x1080. All done:
+
+- **Website auth handoff (desktop has NO login form)**: unauthenticated desktop
+  shows a simple "Sign in to CLPZ → [Continue in browser]" panel. It mints a
+  binding state via POST /api/auth/device-link (own local session, state never
+  shown), opens `https://clpzit.vercel.app/account?desktop_link={state}`, then
+  polls /api/auth/me. The NEW backend endpoint POST /api/auth/website-session
+  {code,state} redeems the website's one-time code (same atomic
+  db.redeem_device_link_code as the legacy device-link, rate-limited
+  "devicelink:" scope) and sets the normal clpz_session cookie. Website never
+  learns the desktop port; code useless without matching state.
+- **frozen_launcher sets env CLPZ_ACCOUNT_URL=https://clpzit.vercel.app**
+  (env.setdefault) so cloud-link/site-auth work installed. Without it
+  cloud_identity raises "not configured securely".
+- **Captions On/Off**: segmented On/Off in the hero import row (default On,
+  persisted 'clpz.captionsOn'), sent as captions_enabled with /api/jobs and
+  /api/jobs/upload. Backend: jobs.captions_enabled column (schema **v6**,
+  test_durability asserts schema_version()==6 now), threaded through
+  JobRequest/create_job/create_upload_job(_idempotent) + fingerprints; when
+  False the pipeline skips captions.build_ass and passes ass_path=None to
+  cutter.render_clip, which now skips the ffmpeg subtitles filter (split-mode
+  filter_complex and -vf chains). Transcription/clip-selection unchanged.
+- **Profile dropdown**: round amber avatar (initials) top-right → dropdown with
+  email, credits, Manage account (opens website), Log out (also
+  /api/cloud/signout on desktop). No inline "1 credit ... Log out" badge.
+- **Settings**: sections Account / Captions / Output only; diagnostics
+  (FFmpeg/ffprobe/yt-dlp/Whisper/RAM/disk/CPU) behind "Show diagnostics"
+  toggle button (loadDiagnostics renders the hidden #diagnostics grid).
+- **Templates**: 7 visual 9:16 preview cards (tpl-demo CSS scenes render each
+  style); click saves default preset; no marketing copy.
+- **Responsive VERIFIED via DOM measurement** (screenshots fail in this env):
+  1366x768 / 1536x864 / 1920x1080 all fit with footer visible, no overlaps
+  (phone/import/footer/rail/title), phone centered on the window
+  (hero margin-left:-110px + margin-right:-44px inside @media(min-width:901px)).
+  Hero tiers: max-height:1180 (trims padding), 861..1000 + max-width:1700
+  (mid laptop, phone 200px), max-height:860 (phone 190px),
+  max-height:800+max-width:1440 (phone 162px).
+- Found & removed leftover stat-card row (#stat-row CREDITS/PROJECTS/CLIPS/COST)
+  that still rendered inside the hidden dashboard container and pushed the page
+  to scrollHeight 1599 at 1920x1080.
+- Landing page (frontend/index.html) no longer markets "processing runs locally
+  on your machine".
+- Full suite: 330 passed / 2 skipped / 9 deselected (backend only; UI verified
+  in browser DOM). One-off edit scripts removed after applying.
 
 ## Canonical desktop UI (definitive answer)
 The installed desktop window loads `/app?desktop=1`, which serves **`frontend/clpz.html`**
