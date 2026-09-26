@@ -75,3 +75,6 @@ website/tsconfig.tsbuildinfo
 scripts/local-experimental.cmd
 data-experimental/
 docs/local-experimental/
+
+# Test-only generated speech (gTTS output; never commit, never ship)
+test_media/

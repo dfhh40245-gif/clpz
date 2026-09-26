@@ -263,6 +263,7 @@ def create_job_idempotent(
     user_id: str | None,
     idempotency_key: str = "",
     captions_enabled: bool = True,
+    source_language: str = "",
 ) -> tuple[str | None, bool, int | None]:
     """Atomically dedupe-by-SCOPE+key, charge, create, and map a job.
 
@@ -278,7 +279,8 @@ def create_job_idempotent(
     """
     scope = idempotency_scope(user_id)
     fingerprint = canonical_fingerprint(
-        "forge", url, str(max_clips), top_text, "1" if captions_enabled else "0")
+        "forge", url, str(max_clips), top_text, "1" if captions_enabled else "0",
+        source_language or "")
     with _job_create_lock:
         if idempotency_key:
             existing = db.get_job_id_for_idempotency(scope, idempotency_key)
@@ -318,7 +320,7 @@ def create_job_idempotent(
 
         try:
             create_job(url, max_clips, top_text, user_id=user_id, job_id=job_id,
-                       captions_enabled=captions_enabled)
+                       captions_enabled=captions_enabled, source_language=source_language)
         except Exception:
             # A failed persist/thread start may occur after the debit commits.
             _rollback_failed_submission(job_id, user_id,
@@ -700,7 +702,8 @@ def _cleanup_old_jobs(max_age_hours: int = 24, keep_minimum: int = 3):
 
 
 def create_job(url: str, max_clips: int, top_text: str = "", user_id: str | None = None,
-               job_id: str | None = None, captions_enabled: bool = True) -> str:
+               job_id: str | None = None, captions_enabled: bool = True,
+               source_language: str = "") -> str:
     job_id = job_id or uuid.uuid4().hex[:12]
     _cancel_events[job_id] = threading.Event()
 
@@ -718,6 +721,7 @@ def create_job(url: str, max_clips: int, top_text: str = "", user_id: str | None
             "top_text": top_text,
             "user_id": user_id,
             "captions_enabled": captions_enabled,
+            "source_language": source_language,
             "stage": "queued",
             "progress": 0.0,
             "video": None,
@@ -743,6 +747,7 @@ def create_upload_job_idempotent(
     idempotency_key: str = "",
     content_fingerprint: str = "",
     captions_enabled: bool = True,
+    source_language: str = "",
 ) -> tuple[str | None, bool, int | None]:
     """Upload equivalent of ``create_job_idempotent``: one scoped key = one job.
 
@@ -758,7 +763,8 @@ def create_upload_job_idempotent(
             "content_fingerprint is required when creating an idempotent upload"
         )
     options_fingerprint = canonical_fingerprint(
-        "upload", filename, str(max_clips), top_text, "1" if captions_enabled else "0")
+        "upload", filename, str(max_clips), top_text, "1" if captions_enabled else "0",
+        source_language or "")
     fingerprint = ("sha256:file:" + content_fingerprint + "|opts:" + options_fingerprint
                    if content_fingerprint else options_fingerprint)
     with _job_create_lock:
@@ -803,7 +809,8 @@ def create_upload_job_idempotent(
 
         try:
             create_upload_job(filename, max_clips, top_text, user_id=user_id,
-                              job_id=job_id, captions_enabled=captions_enabled)
+                              job_id=job_id, captions_enabled=captions_enabled,
+                              source_language=source_language)
         except Exception:
             _rollback_failed_submission(job_id, user_id,
                                         "Upload job creation failed — refund", idempotency_key)
@@ -821,7 +828,7 @@ def create_upload_job_idempotent(
 
 def create_upload_job(filename: str, max_clips: int, top_text: str = "",
                       user_id: str | None = None, job_id: str | None = None,
-                      captions_enabled: bool = True) -> str:
+                      captions_enabled: bool = True, source_language: str = "") -> str:
     """Create a job for a locally uploaded video."""
     job_id = job_id or uuid.uuid4().hex[:12]
     _cancel_events[job_id] = threading.Event()
@@ -840,6 +847,7 @@ def create_upload_job(filename: str, max_clips: int, top_text: str = "",
             "top_text": top_text,
             "user_id": user_id,
             "captions_enabled": captions_enabled,
+            "source_language": source_language,
             "stage": "queued",
             "progress": 0.0,
             "video": None,
@@ -1195,6 +1203,7 @@ def _run_pipeline(job_id: str):
                         progress_cb=lambda p: _update(job_id, progress=p),
                         job_dir=job_dir,
                         job_id=job_id,
+                        language=job.get("source_language") or None,
                     )
                     # parse_srt rebuilds the transcript from the SRT artifact
                     # and cannot know the detected language; carry it from the

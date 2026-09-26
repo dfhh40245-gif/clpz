@@ -233,8 +233,12 @@ def test_pipeline_persists_detected_language(isolated_data, monkeypatch):
     WORDS_FR = [{"start": 0.0, "end": 1.0, "word": "Bonjour"},
                 {"start": 1.0, "end": 2.0, "word": "le monde"}]
 
-    def fake_supervised(path, progress_cb=None, job_dir=None, job_id=""):
+    seen_lang = {}
+
+    def fake_supervised(path, progress_cb=None, job_dir=None, job_id="",
+                        language=None):
         from pipeline import srt_parser
+        seen_lang["language"] = language
         if job_dir is not None:
             (Path(job_dir) / "transcript.srt").write_text(SRT, encoding="utf-8")
             (Path(job_dir) / "words.json").write_text(json.dumps(WORDS_FR), encoding="utf-8")
@@ -248,7 +252,45 @@ def test_pipeline_persists_detected_language(isolated_data, monkeypatch):
 
     job = jobs.get_job(jid)
     assert job.get("stage") in ("done", "error")
+    # No forced source language -> the worker forwards None (Auto Detect).
+    assert seen_lang["language"] is None
     # Language is persisted as soon as the transcript is known (before
     # render), regardless of whether later stubbed stages failed.
     if job.get("stage") == "done" or job.get("completed_stages"):
         assert job.get("language") == "fr"
+
+
+def test_pipeline_forwards_source_language_override(isolated_data, monkeypatch):
+    """A forced source_language on the job reaches transcription as ``language``."""
+    from tests.test_resume import _make_job, _fake_render
+    from pipeline import transcriber
+
+    _fake_render(monkeypatch, [])
+    SRT = "1\n00:00:00,000 --> 00:00:01,000\nالسلام عليكم\n"
+    WORDS = [{"start": 0.0, "end": 1.0, "word": "السلام"},
+             {"start": 1.0, "end": 2.0, "word": "عليكم"}]
+
+    seen_lang = {}
+
+    def fake_supervised(path, progress_cb=None, job_dir=None, job_id="",
+                        language=None):
+        from pipeline import srt_parser
+        seen_lang["language"] = language
+        if job_dir is not None:
+            (Path(job_dir) / "transcript.srt").write_text(SRT, encoding="utf-8")
+            (Path(job_dir) / "words.json").write_text(json.dumps(WORDS), encoding="utf-8")
+        return {"language": language or "ar",
+                "segments": srt_parser.parse_srt(str(Path(job_dir) / "transcript.srt"))["segments"],
+                "words": WORDS}
+
+    jid = _make_job(isolated_data, stages=["download"], srt=None, words=None)
+    with jobs._lock:
+        jobs.JOBS[jid]["source_language"] = "ar"
+        jobs._persist(jobs.JOBS[jid])
+    monkeypatch.setattr(transcriber, "transcribe_supervised", fake_supervised)
+    jobs._run_pipeline(jid)
+
+    # The forced code must arrive at the supervised boundary verbatim.
+    assert seen_lang["language"] == "ar"
+    # ...and survive a persistence round-trip.
+    assert jobs.get_job(jid).get("source_language") == "ar"

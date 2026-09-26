@@ -367,6 +367,19 @@ def _migrate_v6_captions_enabled(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN captions_enabled INTEGER NOT NULL DEFAULT 1")
 
 
+def _migrate_v7_source_language(conn: sqlite3.Connection) -> None:
+    """Manual source-language override (v7).
+
+    ``source_language``: the Whisper code the *user* forced for
+    transcription (empty = Auto Detect).  Distinct from ``language``, which
+    holds what the pipeline actually detected.  Persisted so a restart
+    replays the same forced language instead of silently re-autodetecting.
+    """
+    cols = _columns(conn, "jobs")
+    if "source_language" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN source_language TEXT NOT NULL DEFAULT ''")
+
+
 def _migrate_v5_caption_language(conn: sqlite3.Connection) -> None:
     """Caption customization + detected language columns on jobs (v5).
 
@@ -388,6 +401,7 @@ _MIGRATIONS: list = [
     _migrate_v4_edit_versions,
     _migrate_v5_caption_language,
     _migrate_v6_captions_enabled,
+    _migrate_v7_source_language,
 ]
 
 
@@ -967,8 +981,8 @@ def save_job(job: dict) -> None:
             "created_at, started_at, completed_at, failed_at, cancelled_at, "
             "max_clips, top_text, error, error_code, completed_stages, "
             "video, clips, timings, edit_versions, language, caption_config, "
-            "captions_enabled) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "captions_enabled, source_language) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET "
             "user_id=excluded.user_id, stage=excluded.stage, progress=excluded.progress, "
             "started_at=excluded.started_at, completed_at=excluded.completed_at, "
@@ -978,7 +992,8 @@ def save_job(job: dict) -> None:
             "video=excluded.video, clips=excluded.clips, timings=excluded.timings, "
             "edit_versions=excluded.edit_versions, "
             "language=excluded.language, caption_config=excluded.caption_config, "
-            "captions_enabled=excluded.captions_enabled",
+            "captions_enabled=excluded.captions_enabled, "
+            "source_language=excluded.source_language",
             (
                 job.get("id"),
                 job.get("user_id"),
@@ -1003,6 +1018,7 @@ def save_job(job: dict) -> None:
                 job.get("language", "") or "",
                 json.dumps(job.get("caption_config", {}) or {}),
                 1 if job.get("captions_enabled", True) else 0,
+                job.get("source_language", "") or "",
             ),
         )
         _safe_commit(conn)
@@ -1089,6 +1105,8 @@ def _row_to_job(row: sqlite3.Row) -> dict:
                           if "caption_config" in row.keys() else {},
         "captions_enabled": bool(row["captions_enabled"])
                             if "captions_enabled" in row.keys() else True,
+        "source_language": (row["source_language"] or "")
+                           if "source_language" in row.keys() else "",
     }
 
 

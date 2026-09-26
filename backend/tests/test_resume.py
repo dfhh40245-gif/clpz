@@ -125,7 +125,8 @@ def _fake_render(monkeypatch, calls):
 
     state = {"transcribe_calls": 0}
 
-    def fake_transcribe(path, progress_cb=None, job_dir=None, job_id=""):
+    def fake_transcribe(path, progress_cb=None, job_dir=None, job_id="",
+                        language=None):
         """Record transcription attempts; regenerate the SRT artifact.
 
         A stage marker whose artifact is missing is only a CLAIM: the resume

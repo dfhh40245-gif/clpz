@@ -123,6 +123,15 @@ def run(job_id: str, cmd: list[str], timeout: float | None = None,
         kw.setdefault("stdout", subprocess.PIPE)
         kw.setdefault("stderr", subprocess.PIPE)
     kw.setdefault("text", text)
+    # Decode children with UTF-8 + lossy recovery, never the process locale.
+    # FFmpeg/ffprobe emit progress and font warnings that contain bytes the
+    # Windows cp1252 console codec cannot decode; with text=True and no
+    # explicit encoding those raise UnicodeDecodeError inside communicate()'s
+    # reader threads, silently dropping stderr (and, for ffprobe JSON, risking
+    # a corrupt stdout). errors="replace" keeps the pipeline readable.
+    if kw.get("text"):
+        kw.setdefault("encoding", "utf-8")
+        kw.setdefault("errors", "replace")
     p = subprocess.Popen(cmd, **kw)
     register(job_id, p)
     try:

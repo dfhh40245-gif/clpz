@@ -296,6 +296,10 @@
     .captions-toggle .seg{display:inline-flex;border:1px solid var(--rail-line);border-radius:999px;overflow:hidden}
     .captions-toggle .seg button{min-height:0;border:0;border-radius:0;background:transparent;color:var(--muted);font-size:11px;padding:5px 12px;transition:background .15s,color .15s}
     .captions-toggle .seg button.on{background:var(--accent-soft);color:var(--accent)}
+    .import-prefs{display:inline-flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:center}
+    .lang-pick{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+    .lang-pick select{appearance:none;-webkit-appearance:none;background:transparent;color:var(--text);border:1px solid var(--rail-line);border-radius:999px;font-size:11px;padding:5px 26px 5px 12px;min-height:0;cursor:pointer;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23999' stroke-width='1.5'/></svg>");background-repeat:no-repeat;background-position:right 10px center}
+    .lang-pick select:focus{outline:none;border-color:var(--accent)}
     /* URL popover: compact modal, never in the hero flow */
     .url-popover{position:fixed;z-index:60;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.7)}
     .url-popover.show{display:flex}
@@ -633,12 +637,20 @@
             </div>
 
             <div class="hero-import">
-              <div class="captions-toggle">
-                <span>Captions</span>
-                <span class="seg">
-                  <button type="button" id="cap-on" class="on">On</button>
-                  <button type="button" id="cap-off">Off</button>
-                </span>
+              <div class="import-prefs">
+                <div class="captions-toggle">
+                  <span>Captions</span>
+                  <span class="seg">
+                    <button type="button" id="cap-on" class="on">On</button>
+                    <button type="button" id="cap-off">Off</button>
+                  </span>
+                </div>
+                <label class="lang-pick" for="source-lang">
+                  <span>Language</span>
+                  <select id="source-lang" aria-label="Source language">
+                    <option value="auto">Auto Detect</option>
+                  </select>
+                </label>
               </div>
               <div class="hero-cta-row">
                 <input id="file" type="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-msvideo,video/*" hidden>
@@ -1186,8 +1198,8 @@
     function newIdemKey(){return (crypto.randomUUID?crypto.randomUUID():('idem-'+Date.now()+'-'+Math.random().toString(36).slice(2)));}
     async function forgeUrl(){const url=$('#url').value.trim();clearError();if(!url)return showError('Paste a YouTube URL or choose a local video.');try{$('#forge-url').disabled=true;// Task 09: keep ONE stable key per logical submission (across retries of
       // the SAME request) until it resolves; a resolved request clears it.
-      if(!state.forgeKey)state.forgeKey=newIdemKey();const r=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,max_clips:5,idempotency_key:state.forgeKey,captions_enabled:capDefaultOn()})});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){DESKTOP_MODE?showSiteAuth():showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-url').disabled=false;}}
-    async function forgeFile(){if(!state.file)return;clearError();try{$('#forge-file').disabled=true;$('#forge-file').textContent='Uploading…';state.job={id:null,stage:'queued',progress:0};$('#process-title').textContent='Uploading local video';$('#process-id').textContent='Sending source directly to CLPZ';showView('processing');const b=new FormData();b.append('file',state.file);b.append('max_clips','5');b.append('idempotency_key',state.forgeKey||(state.forgeKey=newIdemKey()));b.append('captions_enabled',String(capDefaultOn()));const r=await api('/api/jobs/upload',{method:'POST',body:b});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){showView('dashboard');if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){DESKTOP_MODE?showSiteAuth():showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-file').disabled=false;$('#forge-file').textContent='Create clips';}}
+      if(!state.forgeKey)state.forgeKey=newIdemKey();const r=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,max_clips:5,idempotency_key:state.forgeKey,captions_enabled:capDefaultOn(),source_language:$('#source-lang').value||'auto'})});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){DESKTOP_MODE?showSiteAuth():showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-url').disabled=false;}}
+    async function forgeFile(){if(!state.file)return;clearError();try{$('#forge-file').disabled=true;$('#forge-file').textContent='Uploading…';state.job={id:null,stage:'queued',progress:0};$('#process-title').textContent='Uploading local video';$('#process-id').textContent='Sending source directly to CLPZ';showView('processing');const b=new FormData();b.append('file',state.file);b.append('max_clips','5');b.append('idempotency_key',state.forgeKey||(state.forgeKey=newIdemKey()));b.append('captions_enabled',String(capDefaultOn()));b.append('source_language',$('#source-lang').value||'auto');const r=await api('/api/jobs/upload',{method:'POST',body:b});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){showView('dashboard');if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){DESKTOP_MODE?showSiteAuth():showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-file').disabled=false;$('#forge-file').textContent='Create clips';}}
     function setFile(f){if(!f)return;state.file=f;state.forgeKey=null;$('#file-name').textContent=f.name;$('#file-size').textContent=`${fileSize(f.size)} · video ready`;$('#selected-file').classList.add('show');$('#upload-box').style.display='none';clearError();}    // Task 09: a NEW file is a NEW logical submission → reset the key.
     function clearFile(){state.file=null;state.forgeKey=null;$('#file').value='';$('#selected-file').classList.remove('show');$('#upload-box').style.display='block';}
 
@@ -1276,6 +1288,22 @@
     $('#cap-on').addEventListener('click',()=>setCaptionsOn(true));
     $('#cap-off').addEventListener('click',()=>setCaptionsOn(false));
     syncCapToggle();
+
+    // ── Source language (persisted; sent with the next job; '' = Auto Detect) ──
+    function sourceLangDefault(){try{return localStorage.getItem('clpz.sourceLang')||'auto';}catch(_){return 'auto';}}
+    function setSourceLang(code){try{localStorage.setItem('clpz.sourceLang',code||'auto');}catch(_){}}
+    $('#source-lang').addEventListener('change',e=>setSourceLang(e.target.value));
+    async function loadLanguages(){
+      // Populate the override list from the backend registry so the UI never
+      // drifts from the languages the transcription engine actually accepts.
+      let langs=[];
+      try{const r=await api('/api/languages');langs=r.languages||[];}catch(_){return;}
+      const sel=$('#source-lang');const saved=sourceLangDefault();
+      sel.innerHTML='<option value="auto">Auto Detect</option>'+langs.map(l=>`<option value="${esc(l.code)}">${esc(l.name)}</option>`).join('');
+      sel.value=langs.some(l=>l.code===saved)?saved:'auto';
+      if(sel.value==='auto'&&saved!=='auto')setSourceLang('auto');
+    }
+    loadLanguages();
 
     // ── Phone demo / real preview ──
     function showPhoneDemo(){const v=$('#phone-video');v.pause();v.removeAttribute('src');v.load();v.style.display='none';$('#phone-demo').style.display='';$('#phone-time').textContent='00:12 / 00:45';$('#phone-track').style.width='28%';}

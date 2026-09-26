@@ -29,6 +29,17 @@ def _find_ffmpeg():
     return None
 
 
+def _find_ffprobe():
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe:
+        return ffprobe
+    bin_dir = Path(__file__).resolve().parent.parent / "bin"
+    name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+    if (bin_dir / name).exists():
+        return str(bin_dir / name)
+    return None
+
+
 def validate_video(path):
     """Validate a video file using ffprobe. Returns dict with video details."""
     result = {"valid": False, "error": "", "has_video": False, "has_audio": False,
@@ -37,7 +48,7 @@ def validate_video(path):
         result["error"] = "File does not exist"; return result
     if path.stat().st_size == 0:
         result["error"] = "File is empty"; return result
-    ffprobe = shutil.which("ffprobe")
+    ffprobe = _find_ffprobe()
     if not ffprobe:
         result["error"] = "ffprobe not found"; return result
     try:

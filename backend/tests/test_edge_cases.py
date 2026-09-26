@@ -173,12 +173,26 @@ class TestDuplicateUpload:
     """Verify uploading the same file twice creates separate jobs."""
 
     def test_same_file_uploads_twice(self, clean_server):
+        import sqlite3
         s = requests.Session()
-        s.post(f"{clean_server.base_url}/api/auth/signup",
+        r = s.post(f"{clean_server.base_url}/api/auth/signup",
                json={"email": _email("dupupload"), "password": "pass123456"})
 
         test_file = Path(tempfile.mktemp(suffix=".mp4"))
         try:
+            # This test proves two separate jobs, not free double credits. The
+            # product correctly charges each upload, so provision a real
+            # balance directly in the server's ledger (trusted path, same as
+            # admin provisioning) instead of relying on a single signup credit.
+            uid = r.json()["user"]["id"]
+            db_path = clean_server._data_dir / "clpz.db"
+            with sqlite3.connect(str(db_path), timeout=10) as conn:
+                conn.execute(
+                    "INSERT INTO credits (user_id, balance) VALUES (?, ?) "
+                    "ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?",
+                    (uid, 10, 10))
+                conn.commit()
+
             _generate_tiny_video(test_file, duration=2.0)
             # Upload once
             with open(test_file, "rb") as f:

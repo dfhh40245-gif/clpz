@@ -474,6 +474,7 @@ def _child_main():
             progress_cb=_progress,
             job_dir=job_dir,
             job_id=payload.get("job_id", ""),
+            language=payload.get("language"),
         )
         Path(args.result).write_text(
             json.dumps(result, ensure_ascii=False), encoding="utf-8")
@@ -544,7 +545,8 @@ def _cleanup_paths(base, prefix):
             pass
 
 
-def _supervised_transcribe(video_path, job_dir, job_id, progress_cb=None) -> dict:
+def _supervised_transcribe(video_path, job_dir, job_id, progress_cb=None,
+                           language=None) -> dict:
     """Run one transcription in a supervised child process (R02).
 
     The child is a ``spawn``-ed interpreter running pipeline.transcriber as
@@ -566,6 +568,7 @@ def _supervised_transcribe(video_path, job_dir, job_id, progress_cb=None) -> dic
             "job_dir": str(job_dir) if job_dir is not None else None,
             "job_id": job_id,
             "progress_path": str(progress_path),
+            "language": language,
         }
         payload_path.write_text(json.dumps(payload), encoding="utf-8")
 
@@ -649,7 +652,7 @@ def _supervised_transcribe(video_path, job_dir, job_id, progress_cb=None) -> dic
 
 
 def transcribe_supervised(video_path, progress_cb=None, job_dir=None,
-                          job_id: str = "") -> dict:
+                          job_id: str = "", language: str | None = None) -> dict:
     """``transcribe`` with a hard, enforceable deadline (R02).
 
     In supervised mode the call runs in a spawned child process which the
@@ -686,13 +689,13 @@ def transcribe_supervised(video_path, progress_cb=None, job_dir=None,
                         "can run in its supervised child process."
                     )
         return _supervised_transcribe(video_path, job_dir, job_id,
-                                      progress_cb=progress_cb)
+                                      progress_cb=progress_cb, language=language)
     return transcribe(video_path, progress_cb=progress_cb, job_dir=job_dir,
-                      job_id=job_id)
+                      job_id=job_id, language=language)
 
 
 def transcribe(video_path: str, progress_cb=None, job_dir: str | Path | None = None,
-               job_id: str = "") -> dict:
+               job_id: str = "", language: str | None = None) -> dict:
     """Transcribe a video and save transcript files.
 
     For short videos (< 2 min), the entire audio is processed at once.
@@ -703,6 +706,10 @@ def transcribe(video_path: str, progress_cb=None, job_dir: str | Path | None = N
         video_path: Path to the video file.
         progress_cb: Optional callback(progress: float) for progress updates.
         job_dir: If provided, saves transcript.srt and words.json here.
+        language: Optional forced source language (ISO code). When set to a
+            real code the engine skips auto-detection and decodes in that
+            language — the fix for pairs Whisper confuses (e.g. Urdu→Hindi).
+            ``None``/``"auto"`` keeps auto-detection.
 
     Returns:
         {"language": str, "segments": [...], "words": [...]}
@@ -711,6 +718,8 @@ def transcribe(video_path: str, progress_cb=None, job_dir: str | Path | None = N
         words:    [{start, end, word}]
     """
     model = _get_model()
+
+    forced = language if language and language.lower() != "auto" else None
 
     task = (
         config.WHISPER_TASK
@@ -723,8 +732,7 @@ def transcribe(video_path: str, progress_cb=None, job_dir: str | Path | None = N
 
     if duration <= _CHUNKED_THRESHOLD:
         # Short video: process all at once (fast, low memory overhead)
-        seg_iter, info = model.transcribe(
-            video_path,
+        short_kwargs = dict(
             task=task,
             word_timestamps=True,
             vad_filter=True,
@@ -732,6 +740,9 @@ def transcribe(video_path: str, progress_cb=None, job_dir: str | Path | None = N
             best_of=1,
             temperature=0,
         )
+        if forced:
+            short_kwargs["language"] = forced
+        seg_iter, info = model.transcribe(video_path, **short_kwargs)
 
         segments, words = [], []
         total = info.duration or 1.0
@@ -773,7 +784,7 @@ def transcribe(video_path: str, progress_cb=None, job_dir: str | Path | None = N
 
         import threading as _threading
         chunk_lang_holder = _threading.Event()  # reuse .set()/.is_set() as a flag holder
-        chunk_lang_holder.value = None  # detected language once known
+        chunk_lang_holder.value = forced  # pre-seed when the caller forced a language
 
         for i, (chunk_start, chunk_end) in enumerate(chunks):
             audio = _extract_audio_chunk(

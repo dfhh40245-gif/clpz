@@ -33,7 +33,12 @@ from tests.test_resume import _make_job, _fake_render
 # because it tests the real supervised boundary.
 pytestmark = pytest.mark.usefixtures("supervision_on")
 
-DEADLINE_SECONDS = 2.0
+# Test-only compressed deadline (production default is 3600s). It must be long
+# enough that a *healthy* child can boot a Windows interpreter + import the
+# transcriber under the full suite's concurrent process churn, yet far shorter
+# than the hang child's sleep so force-kill still triggers well inside the join
+# window. 2s was tight enough to flake on the follow-up job under saturation.
+DEADLINE_SECONDS = 6.0
 # deadline + child interpreter startup + Windows teardown jitter.
 KILL_TOLERANCE_SECONDS = 15.0
 JOIN_TIMEOUT = DEADLINE_SECONDS + KILL_TOLERANCE_SECONDS + 20

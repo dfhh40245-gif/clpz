@@ -726,6 +726,28 @@ class JobRequest(BaseModel):
     auth_token: str = Field(default="")
     idempotency_key: str = Field(default="")
     captions_enabled: bool = True
+    source_language: str = ""
+
+
+def _validated_source_language(raw: str | None) -> str:
+    """Normalize a client-supplied source language to a known Whisper code.
+
+    ``""`` / ``auto`` / ``None`` mean Auto Detect (no forced language).  Any
+    other value must resolve through the central registry; unknown codes are
+    rejected so the UI cannot silently request an unsupported transcription.
+    """
+    if not raw:
+        return ""
+    val = raw.strip().lower()
+    if not val or val in {"auto", "detect"} or val.split(" ")[0] == "auto":
+        return ""
+    code = languages.known_code(val)
+    if not code:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported source language: {raw!r}. Use 'auto' or a supported code.",
+        )
+    return code
 
 
 def _job_payload(job: dict, backfill: bool = False) -> dict:
@@ -863,11 +885,14 @@ def create_job(req: JobRequest, request: Request):
     # so rapid retries cannot collide into duplicate jobs/charges.
     idempotency_key = req.idempotency_key or uuid.uuid4().hex
 
+    source_language = _validated_source_language(req.source_language)
+
     try:
         job_id, is_new, remaining = jobs.create_job_idempotent(
             url, req.max_clips, req.top_text,
             user_id=user_id, idempotency_key=idempotency_key,
             captions_enabled=req.captions_enabled,
+            source_language=source_language,
         )
     except jobs.IdempotencyConflict as e:
         raise HTTPException(409, str(e))
@@ -1056,12 +1081,14 @@ async def upload_job(
     top_text: str = Form(""),
     idempotency_key: str = Form(""),
     captions_enabled: bool = Form(True),
+    source_language: str = Form(""),
 ):
     if not file.filename:
         raise HTTPException(
             400,
             "No file selected.",
         )
+    source_language = _validated_source_language(source_language)
 
     allowed = {
         ".mp4",
@@ -1166,6 +1193,7 @@ async def upload_job(
                 idempotency_key=idempotency_key,
                 content_fingerprint=content_fingerprint,
                 captions_enabled=captions_enabled,
+                source_language=source_language,
             )
         except jobs.IdempotencyConflict as exc:
             raise HTTPException(409, str(exc)) from exc

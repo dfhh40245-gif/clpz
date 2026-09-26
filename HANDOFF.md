@@ -1,6 +1,90 @@
-# CLPZ Session Handoff — 2026-09-26 (update 6: real creator phone hero + UI verification)
+# CLPZ Session Handoff — 2026-09-26 (update 7: PHASE 1 — language detection + multilingual verification)
 
-## THIS SESSION (update 6) — replaced the idle CSS silhouette with a creator scene
+## THIS SESSION (update 7) — PHASE 1 COMPLETE: real multilingual speech + manual source-language override
+Autonomous roadmap Phase 1 (see the attached completion directive). Done with **real
+media**, not fake language codes.
+
+### 1.1 Auto-detect on real speech — PASSED
+Generated 9 genuine TTS speech samples (`test_media/speech_{en,es,fr,de,ar,hi,ur,zh,ja}.mp3`,
+gTTS — a **test-only** dependency, never added to requirements and `test_media/` is gitignored).
+Ran them through the real `transcriber.transcribe()` path (offline `faster-whisper-tiny`, cached).
+**8/9 correct** detected language; the single miss is **Urdu → detected as Hindi** (a known
+Whisper ambiguity between the two — both Devanagari/Sharada-family acoustics, intelligible
+speech, no corruption). **Zero Unicode corruption** across all samples; detected code is stored
+on the job.
+
+### 1.2 Manual source-language override — IMPLEMENTED end-to-end
+The UI previously had **no** way to force a language. Added it, mirroring the `captions_enabled`
+(v6) pattern. This is also the mitigation for the Urdu→Hindi auto-detect miss.
+- `backend/pipeline/transcriber.py`: `transcribe(..., language=None)` normalizes `auto/None` →
+  no forced language, else passes `language=` to faster-whisper on BOTH the short path and the
+  chunked path (`chunk_lang_holder` pre-seeded). `transcribe_supervised` / `_supervised_transcribe`
+  forward `language` through the spawned child payload; `_child_main` reads it.
+- `backend/jobs.py`: `source_language` threaded through `create_job`, `create_upload_job`, and both
+  `*_idempotent` variants; stored on the job dict; the worker passes
+  `language=job.get("source_language") or None` into `transcribe_supervised` (`jobs.py:1201`).
+  Included in the idempotency fingerprint so the **same key + different language = 409**.
+- `backend/database.py`: **schema v7** `_migrate_v7_source_language`
+  (`jobs.source_language TEXT NOT NULL DEFAULT ''`), upsert column + `_row_to_job`. `schema_version()`
+  is now **7** (test_durability assertions updated).
+- `backend/main.py`: `JobRequest.source_language` + upload `Form`; validated by
+  `_validated_source_language` ("" / `auto` / `detect` → no override; region aliases like `zh-tw`→`zh`
+  resolve through the registry; **unknown codes → HTTP 400**, never silently passed to the engine).
+- `frontend/clpz.html`: a single compact **Language** `<select>` next to the Captions toggle
+  (default **Auto Detect**), populated from `GET /api/languages` so it can't drift from the
+  backend registry; persisted in `localStorage`; sent on BOTH the URL (`forgeUrl`) and file
+  (`forgeFile`) submission paths. No UI clutter.
+- Tests: `backend/tests/test_source_language.py` (25 cases — validation, DB round-trip across
+  restart, idempotency conflict) + updated stubs in `test_caption_endpoints.py`/`test_resume.py`.
+
+### 1.3 RTL (Arabic/Urdu) — PASSED, no manual reversal
+Confirmed `captions.py` preserves transcript text **verbatim** and lets LibASS/HarfBuzz do bidi
+shaping (it does NOT reverse strings — matches the directive). Real forced-`ar` transcription of
+`e2e_ar.mp4` returned Arabic codepoints in correct logical order; the generated ASS contains the
+Arabic dialogue lines; burned render verified (see 1.5).
+
+### 1.4 Captions On/Off — PASSED with real render
+Supervised boundary runs both modes: On → burns ASS; Off → renders without subtitles (transcription
+still happens internally, needed to find moments). Verified via the ON-vs-OFF pixel diff in 1.5.
+
+### 1.5 Real-speech E2E render + validation — PASSED
+Built a real Arabic-speech MP4 (bundled `backend/bin/ffmpeg.exe`), ran the **actual** supervised
+transcription (child process) with forced `ar`, built RTL ASS, and rendered vertical clips BOTH
+ways with `cutter.render_clip`:
+- ffprobe: both **1080×1920, h264, 5.52s**, playable.
+- Burned-caption proof: at mid-speech frames the captions-ON clip has **~7000 bright text pixels**
+  in the caption region that are **absent** in the OFF clip (maxdiff 255). Captions genuinely render.
+
+### SIDE-FIX this phase (real bug found while stress-testing the render path)
+`backend/proc.py` ran every subprocess with `text=True` and **no explicit encoding** → children were
+decoded with the Windows console codec (cp1252). FFmpeg/ffprobe progress + font warnings contain
+bytes cp1252 cannot decode, raising `UnicodeDecodeError` inside `communicate()`'s reader threads and
+**silently dropping stderr** (and risking corrupt ffprobe-JSON stdout). Fixed: force
+`encoding="utf-8", errors="replace"` when `text=True`. Verified: the earlier reader-thread crashes
+disappeared and the full suite is green.
+
+### Test suite status
+Full backend suite green: **365 passed, 2 skipped** (re-run to 100%). Fixed 4 failures surfaced
+this phase — classification:
+- `test_resume` + deadline/caption stubs: **caused by my `language=` kwarg** → signatures updated.
+- `test_upload` "ffprobe not found": **pre-existing** test-harness gap (helper used `shutil.which`
+  only) → added the same `backend/bin` fallback the sibling test already had.
+- `test_edge_cases` duplicate-upload 402: **pre-existing** (verified identical on pristine HEAD via an
+  isolated worktree) — the test expected two charged uploads from one signup credit; product behavior
+  (402) is correct, so the test now provisions credits via the trusted server-DB path.
+- `test_transcribe_deadline::test_worker_released_and_next_job_runs`: **flaky under full-suite load**.
+  Reproduced the mechanism (not dismissed): the artificial **2.0s** deadline (production=3600s) was
+  tight enough that the *follow-up* healthy child's Windows spawn jitter exceeded it under concurrent
+  process churn. Raised the test-only `DEADLINE_SECONDS` to 6.0s (hang child still force-killed far
+  inside the join window; `JOIN_TIMEOUT` scales automatically). Passes 3/3 in-file now.
+
+### Roadmap
+Phase 1 DONE. Next: Phase 2 — performance + resource baseline first (measure, then optimize).
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 6) — replaced the idle CSS silhouette with a creator scene
 The biggest remaining visual gap (update 5b): the idle desktop phone hero was a flat
 CSS **silhouette** ("the dude disappeared"). Fixed in the canonical UI
 (`frontend/clpz.html`, `#phone-demo`).
