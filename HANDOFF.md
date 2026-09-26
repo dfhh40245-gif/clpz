@@ -1,6 +1,55 @@
-# CLPZ Session Handoff — 2026-09-26 (update 9: PHASE 3 — aggressive customer QA)
+# CLPZ Session Handoff — 2026-09-26 (update 10: PHASE 4 — security hardening)
 
-## THIS SESSION (update 9) — PHASE 3: 26-test executable QA matrix, 2 real P0/P1 defects found + fixed + retested
+## THIS SESSION (update 10) — PHASE 4: 19 executed boundary probes, 2 hardening fixes
+New `backend/tests/test_phase4_security.py` (**19 passed**): capability-gate
+logic in production mode, untrusted-Host 421, cross-origin POST rejection,
+malformed/traversal job-ids → 404, clip-index OOB → 404, admin endpoints
+forbidden to users, upload bounds (max_clips, top_text, null-byte name,
+uppercase ext), password/email policy, login token rotation, cross-user
+ledger isolation, forged-webhook grants-nothing. Pre-existing suites still
+green (security + account_security + check_scopes + auth: 38 passed/1
+skipped; upload + edge_cases + idempotency_scope + gumroad: 41 passed).
+
+### 4.1 Audited CLEAN (evidence, not claims)
+- XSS in canonical UI: every user-controlled interpolation escaped —
+  project/clip titles, thumbnail/download URLs, text overlays via `esc()`;
+  `toast`/`showError`/filename display use `textContent`. No sink found
+  (static scan of all innerHTML sites + manual review of dashboard/clips/
+  editor render paths).
+- Path traversal: `_JOB_ID_RE` (`^[0-9a-f]{12}$`) gates every `/api/jobs/*`
+  route; dot-segment paths normalize to landing HTML, never job JSON
+  (probed live). Upload filenames never touch the filesystem (stored as
+  `source{ext}` under the job dir; ext allowlisted).
+- Cookies: HttpOnly + SameSite=strict + Secure on HTTPS (or forced). Session
+  fixation: login mints a fresh token (probed: differs from signup token).
+- SSRF surface: `YT_RE` pinned to youtube.com/youtu.be URL forms; only the
+  downloader fetches remote bytes. Rate limits: login 10/60 s, forge 5/60 s
+  (prod), auth exempt routes are rate-limited gateways.
+- Gumroad webhook: HMAC enforced when a secret is set; no-secret + prod =
+  fail-closed (403); no-secret + debug = documented dev-accept. Forged
+  payload for an unknown buyer grants 0 credits and moves no balance
+  (probed live).
+
+### 4.2 Hardening FIXES (both retested)
+- Upload `top_text` was unbounded on the Form path (2 MB accepted) while the
+  URL path caps at 200 via `JobRequest`. Same 200 cap now enforced on upload
+  → 400. Probe tightened to assert 400.
+- Production without `GUMROAD_WEBHOOK_SECRET` previously failed closed
+  SILENTLY (all webhooks 403, no sales). Startup now logs an explicit
+  warning in non-debug mode.
+
+### 4.3 Owner decisions (not changed)
+- Password minimum is 6 chars (probed as-implemented). Bumping to 8+ is a
+  product call — signup-only impact, existing logins unaffected.
+- Real YouTube fetch success path still needs public egress (Phase 3 note).
+
+### Roadmap
+Phase 4 DONE. Next: Phase 5 — production packaging / public-download verification.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 9) — PHASE 3: 26-test executable QA matrix, 2 real P0/P1 defects found + fixed + retested
 New `backend/tests/test_phase3_qa.py` (26 tests, **26 passed in ~38 s**): live
 uvicorn server, real signup/cookie auth, real ffprobe gate, real
 `cutter.render_clip` + ffprobe/full-decode export checks, static served-UI

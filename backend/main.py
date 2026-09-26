@@ -98,6 +98,15 @@ def _startup_capability_gate():
 
 _startup_capability_gate()
 
+# Phase 4 hardening: a production server without a payment webhook secret
+# fails CLOSED (every webhook 403s) — loud here at startup so a misconfigured
+# deploy is noticed instead of silently selling nothing.
+if not config.DEBUG and not os.getenv("GUMROAD_WEBHOOK_SECRET", ""):
+    log.warning(
+        "CLPZ: GUMROAD_WEBHOOK_SECRET is not set — payment webhooks will be "
+        "rejected until it is configured."
+    )
+
 CSP="default-src 'self';script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net;style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;font-src 'self' https://fonts.gstatic.com;img-src 'self' data blob;connect-src 'self' https://*.supabase.co wss://*.supabase.co;media-src 'self' blob;frame-ancestors 'none'"
 
 class SecMid(BaseHTTPMiddleware):
@@ -1113,6 +1122,15 @@ async def upload_job(
         raise HTTPException(
             400,
             "max_clips must be between 1 and 10.",
+        )
+
+    # Phase 4 hardening: the URL path caps top_text at 200 via the
+    # JobRequest model; enforce the same bound on the upload Form path so a
+    # multi-MB overlay string cannot bloat DB rows, fingerprints, and ASS.
+    if len(top_text) > 200:
+        raise HTTPException(
+            400,
+            "top_text must be at most 200 characters.",
         )
 
     # Auth is REQUIRED (same credit model as URL forging).
