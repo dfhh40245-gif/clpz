@@ -1,6 +1,13 @@
 # CLPZ — Release, Signing & Update Strategy
 
-Status: **pre-release (v1.0.0 candidate)**. This file records the decisions and
+> **Currency note (update 5):** `HANDOFF.md` is the current source of truth. The
+> browser→desktop auth handoff IS implemented, the website `/download` IS wired to the
+> GitHub release (`CLPZ-Setup-Windows-x64.exe`, 288,024,022 bytes). Legacy root
+> `build_exe.py`/`clipforge.spec` have been removed (`git rm`); the canonical build is
+> `packaging/` via `packaging/build_windows.py`. Several "not done" items in sections 3
+> and 6 below predate those sessions.
+
+Status: **v1.0.0-studio built; public download verified.** This file records the decisions and
 state required to publish the first public release. Environment config lives in
 `PRODUCTION_CONFIG.md`; build/package automation lives in `packaging/`.
 
@@ -14,9 +21,9 @@ Semantic versions, `MAJOR.MINOR.PATCH`:
 - `MINOR` — new capability, backwards compatible.
 - `PATCH` — bug fixes, no behaviour change.
 
-The current version is stamped at build time from `packaging/clipforge.spec`
-/ the installer script. Source of truth for the running build: the About /
-diagnostics screen plus the artifact filename below.
+The current version is stamped at build time from `packaging/build_windows.py`
+(env `CLPZ_VERSION`, default `1.0.0`) / the installer script. Source of truth for the
+running build: the About / diagnostics screen plus the artifact filename below.
 
 ## 2. Release artifact naming
 

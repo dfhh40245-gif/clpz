@@ -611,17 +611,6 @@
         </div>
       </div>
 
-        <div class="container">
-          <div class="section-head" style="margin-top:36px"><div><h2>Recent projects</h2><p>Pick up where your ideas left off.</p></div><button class="secondary" data-nav="projects">View all</button></div>
-          <div class="project-grid" id="dash-projects"></div>
-          <div class="empty" id="dash-projects-empty" style="display:none"><span class="empty-icon">▣</span><h3>No projects yet</h3><p>Import a video above to get started.</p></div>
-
-          <div class="section-head" style="margin-top:36px"><div><h2>Recent clips</h2><p>Ready to refine, export, and share.</p></div></div>
-          <div class="clip-grid" id="dash-clips"></div>
-          <div class="empty" id="dash-clips-empty" style="display:none"><span class="empty-icon">✂</span><h3>No clips yet</h3><p>Your first clips will appear here. Import a video above to start.</p></div>
-        </div>
-      </section>
-
       <!-- ── Processing ────────────────────────────────── -->
       <section class="view" id="view-processing">
         <div class="container processing">
@@ -1104,13 +1093,14 @@
       // Credits
       try{const c=await api('/api/credits/balance');if(state.user){state.user.credits=c.balance;state.costPerForge=c.cost_per_forge;}renderUserBadge();}catch(_){}
       // Projects & clips (task 19: paginated lightweight summaries)
-      try{const resp=await api('/api/jobs?page=1&per_page=100');const jobs=resp.projects||resp;state.projects=jobs.map(s=>({...s,_summary:true}));const done=jobs.filter(j=>j.stage==='done');const clipCount=done.reduce((n,j)=>n+(j.clip_count||0),0);$('#home-below').style.display=(recent.length||allClipsLater(jobs))?'':'none';
-        // Recent projects (last 3)
+      try{const resp=await api('/api/jobs?page=1&per_page=100');const jobs=resp.projects||resp;state.projects=jobs.map(s=>({...s,_summary:true}));const done=jobs.filter(j=>j.stage==='done');const clipCount=done.reduce((n,j)=>n+(j.clip_count||0),0);const recent=jobs.slice(0,3);$('#home-below').style.display=(recent.length||allClipsLater(jobs))?'':'none';
         // Recent projects (last 3) — summaries carry clip_count, no clip arrays
-        const recent=jobs.slice(0,3);const pg=$('#dash-projects');
+        const pg=$('#dash-projects');
         if(recent.length){pg.innerHTML=recent.map(j=>{const count=j.clip_count??0;const title=j.title||(j.input_type==='upload'?'Uploaded video':'YouTube video');return`<button class="project" type="button" data-project="${esc(j.id)}"><div class="project-visual"><span>✂</span><small>${count} clip${count===1?'':'s'}</small></div><div class="project-body"><div><strong>${esc(title)}</strong><small>${esc(formatDate(j.created_at))}</small></div><span>›</span></div></button>`;}).join('');$$('[data-project]',pg).forEach(b=>b.addEventListener('click',async()=>{const s=state.projects.find(p=>p.id===b.dataset.project);if(s){try{const full=await api(`/api/jobs/${s.id}`);const j=_job_payload_shim(full);state.projects=state.projects.map(x=>x.id===s.id?{...x,...j,_summary:false}:x);renderClips(j);showView('clips');}catch(e){toast('Could not open project.');}}}));$('#dash-projects-empty').style.display='none';pg.style.display='';}else{$('#dash-projects-empty').style.display='';pg.style.display='none';}
-        // Recent clips (last 4)
-        const allClips=done.flatMap(j=>(j.clips||[]).filter(c=>c.status==='done').map(c=>({...c,_job:j}))).slice(0,4);
+        // Recent clips (last 4) — paginated summaries omit clip arrays, so fall
+        // back to the newest done job's detail to populate the preview.
+        let allClips=done.flatMap(j=>(j.clips||[]).filter(c=>c.status==='done').map(c=>({...c,_job:j}))).slice(0,4);
+        if(!allClips.length&&done[0]){try{const full=await api(`/api/jobs/${done[0].id}`);const dj=_job_payload_shim(full);allClips=(dj.clips||[]).filter(c=>c.status==='done').map(c=>({...c,_job:dj})).slice(0,4);}catch(_){}}
         const cg=$('#dash-clips');
         if(allClips.length){cg.innerHTML=allClips.map((clip,i)=>{const dur=durationOf(clip);const thumb=clip.thumbnail_url?`<img src="${esc(clip.thumbnail_url)}" alt="Clip" loading="lazy">`:'';return`<article class="clip-card" style="animation:appear .3s ${i*40}ms both"><button class="clip-media" type="button" data-preview="${clip._job.id}:${clip.index}">${thumb}<span class="clip-overlay"></span><span class="pill gold score">9:16</span><span class="media-meta"><span>9:16</span><span>${dur===null?'—':formatTime(dur)}</span></span></button><div class="clip-info"><div class="clip-title">${esc(clip.title||`Clip ${clip.index+1}`)}</div><div class="clip-time">${formatTime(clip.start)} — ${formatTime(clip.end)}</div><div class="clip-actions"><button class="edit" type="button" data-edit="${clip._job.id}:${clip.index}">Edit</button><a class="download" href="${esc(clip.download_url)}">↓ Download</a></div></div></article>`;}).join('');$$('[data-preview]',cg).forEach(b=>b.addEventListener('click',()=>{const[jid,idx]=b.dataset.preview.split(':');const j=state.projects.find(p=>p.id===jid);if(j){state.job=j;state.jobId=jid;openModal(Number(idx));}}));$$('[data-edit]',cg).forEach(b=>b.addEventListener('click',()=>{const[jid,idx]=b.dataset.edit.split(':');const j=state.projects.find(p=>p.id===jid);if(j){state.job=j;state.jobId=jid;openEditor(Number(idx));}}));$('#dash-clips-empty').style.display='none';cg.style.display='';}else{$('#dash-clips-empty').style.display='';cg.style.display='none';}
         const newest=allClips[0];

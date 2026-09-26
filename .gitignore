@@ -29,6 +29,8 @@ __pycache__/
 packaging/build/
 packaging/dist/
 packaging/out/
+packaging/_smoke_data/
+packaging/build_log.txt
 
 # Node
 node_modules/

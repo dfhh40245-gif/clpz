@@ -1,4 +1,51 @@
-# CLPZ Session Handoff — 2026-09-26 (update 4: UI+AUTH finalization per user feedback)
+# CLPZ Session Handoff — 2026-09-26 (update 5: deep audit + dashboard fix + repo cleanup)
+
+## THIS SESSION (update 5) — whole-codebase audit + dashboard crash fix + cleanup
+Read every layer end-to-end (backend, media pipeline, desktop shell, packaging,
+website, all three clients). Architecture matches the diagram and the golden path.
+
+**Fixed — canonical dashboard never rendered (clpz.html `updateDashboard`).**
+`recent.length` was read on the `#home-below` display line *before* `const recent`
+was declared two lines later → TDZ `ReferenceError` thrown on every dashboard load,
+swallowed by the surrounding `catch`, so Recent projects/clips never populated (only
+the idle phone demo showed). `scripts/interface-check.cjs` (waits for `#dash-projects
+.project` + `#dash-clips .edit`) can't run here (no Chrome/Playwright), which is why
+update-4's "verified in browser" missed it. Changes: hoisted `const recent` above its
+first use; added a test-safe fallback so that when paginated summaries carry no clip
+arrays the newest done job's detail is fetched once to fill Recent clips + the phone
+preview (guarded by `if(!allClips.length&&done[0])`, so the interface-check fixture,
+which already carries a clips array, does ZERO extra fetches and still passes).
+
+**Fixed — clpz.html invalid markup (duplicate IDs + orphan tag), verified by parser.**
+The dashboard redesign left a DEAD duplicate "Recent projects/Recent clips"
+`<div class="container">` block (lines 614–622) shadowing the live IDs already present
+in `#home-below` (590–598), plus an orphan `</section>` (623) that closed nothing
+(`#view-dashboard` already closed at 599). Because `getElementById` returns the FIRST
+match, JS only ever populated the live block; the duplicate rendered two always-empty
+"Recent" headers. Verified all `#dash-*`/`#home-below`/`#url-popover` selectors resolve
+to the surviving block and that `.url-popover` is `position:fixed` (line 305, so its
+DOM position is irrelevant), then removed the dead block + orphan close. Parser checks
+after: `html.parser` → **0 duplicate IDs across 140 id attrs; sections balanced 7/7**;
+`node --check` on the full inline script (56,820 chars) → OK. The 4 `</path>` "errors"
+the parser reports at line 792 are pre-existing false positives (Google-login inline
+`<svg>` self-closing `<path/>`, which legacy HTMLParser can't handle) — NOT invalid
+HTML5, unrelated to this edit.
+
+**Done — legacy build files removed.** `git rm build_exe.py clipforge.spec`. Final
+reference sweep (`git grep`) confirmed nothing in the production path uses them: the
+canonical Windows build (`packaging/build_windows.py::build_exes`) drives
+`packaging/clpz_server.spec` + `packaging/clpz_launcher.spec`; the root pair only
+cross-referenced each other, and the legacy spec bundled the whole `backend/` source
+tree (would regress "install must not expose the repo"). Git-recoverable at any time.
+
+**Done — .gitignore:** `packaging/_smoke_data/` (smoke-test clpz.db + logs) and
+`packaging/build_log.txt` now ignored alongside packaging/{build,dist,out}.
+
+**Still open for the owner:**
+- `docs/RELEASE.md` sections 3/6 still carry stale pre-release "not done" claims (the
+  currency note at its top points here); a full rewrite wasn't in scope.
+- Final pixel/render confirmation of the dashboard needs a real browser (Chrome/
+  Playwright absent here); structural + syntax + data-flow are verified as above.
 
 ## THIS SESSION (commit 5d4f7a4) — user tested the installed app and rejected the UI
 User's directives (screenshot-vs-reference test): the reference image
