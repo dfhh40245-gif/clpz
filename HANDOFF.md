@@ -1,6 +1,85 @@
-# CLPZ Session Handoff — 2026-09-26 (update 8: PHASE 2 — perf baseline + encode optimization)
+# CLPZ Session Handoff — 2026-09-26 (update 9: PHASE 3 — aggressive customer QA)
 
-## THIS SESSION (update 8) — PHASE 2: measured baseline, fixed 2 silent binary-stdout bugs, 2x–4x render win
+## THIS SESSION (update 9) — PHASE 3: 26-test executable QA matrix, 2 real P0/P1 defects found + fixed + retested
+New `backend/tests/test_phase3_qa.py` (26 tests, **26 passed in ~38 s**): live
+uvicorn server, real signup/cookie auth, real ffprobe gate, real
+`cutter.render_clip` + ffprobe/full-decode export checks, static served-UI
+audit. Neighboring suites re-run clean (test_pipeline + resume +
+source_language: 46 passed; caption_endpoints + transcript_integrity +
+edge_cases: 42 passed).
+
+### 3.1 P0 — served desktop UI init was DEAD since update 4 (found by QA-21, FIXED)
+`frontend/clpz.html:1328` wired `$('#refresh-diagnostics').addEventListener`
+at top level, but **no element with that id exists anywhere** (stale wiring
+for a removed diagnostics-refresh button; `git blame` → `5d4f7a4`). `$` is a
+bare `querySelector` wrapper, so every page load threw TypeError there and
+aborted the rest of the script block: editor tools, **auth submit/toggle/skip
+wiring**, caption tools, project search, and the `checkAuth()` +
+`updateDashboard()` init calls. Nav/theme (wired BEFORE line 1328) kept
+working, which is why browser spot-checks never caught it.
+Fix: deleted the dead fragment, kept the Escape-key handler on the same line.
+QA-21 (static getElementById/$() vs defined + runtime-created IDs audit, incl.
+innerHTML-template IDs) now guards the whole class. Retest: QA-21 green.
+Remaining harness note: `avatar-btn`/`profile-menu`/`open-account-website` are
+runtime-injected (innerHTML/createElement) — recognized, not defects.
+
+### 3.2 P1 — silent uploads surfaced engine internals (found by QA-16, FIXED)
+A no-audio-track upload reached faster-whisper's decoder and failed with
+`Transcription failed: tuple index out of range` — verbatim engine leaf shown
+to the customer. Fix in `backend/pipeline/transcriber.py`: `_has_audio_stream`
+ffprobe pre-check (fail-open) raising "This video has no audio track — clips
+need audible speech", plus a short-path engine-crash guard converting any
+decoder blowup into "No speech detected …" (cause chained for logs). The
+chunked path is covered by the same pre-check. Regression: QA-23 (no-audio),
+QA-24 (sine audio), QA-16 now asserts the E2E job error contains "no audio"/
+"no speech" and never "tuple index". Retest: green, incl. full E2E to terminal
+error stage with refund + zero ffmpeg orphans (QA-22 via tasklist).
+
+### 3.3 QA matrix results (expected → actual, all executed)
+- Fresh launch (QA-01): / → 200, /app → 200 + capability meta, diagnostics →
+  200, languages ≥10, anon /me → 401. PASS.
+- Auth/session (QA-02): signup → 200 + cookie; cookie survives client restart;
+  logout kills; re-login works; wrong password → 401. PASS.
+- Credits (QA-03): bonus exactly 1; duplicate signup → 400, no second bonus;
+  anon forge → 401; bad `source_language` → 400 BEFORE charge. PASS.
+- Uploads (QA-04…12): valid A/V → 200 + charge to 0, second forge → 402;
+  corrupt bytes → 400 + no charge; zero-byte → 4xx + no charge; text-as-.mp4 →
+  400; no-audio video ACCEPTED at gate (200); .exe/.txt/.mkv.bak → 400;
+  Unicode name (Arabic + emoji) → 200; shell-metachar name
+  (`; $HOME \`id\``) → 200, stored safely (rename under job dir, list-arg
+  subprocess — no shell); same key + same bytes → SAME job, no recharge; same
+  key + different bytes → 409. ALL PASS.
+- URL validation (QA-13): empty/garbage/non-YouTube/YouTube-root → 400, no
+  charge. PASS. Valid-but-undownloadable URL (QA-26): accepted 200, graceful
+  terminal error, no traceback leak, charge refunded to 1. PASS.
+- Isolation (QA-14): cross-user read/cancel → 403/404; unknown job →
+  404/400. PASS.
+- Cancel/retry (QA-15 + QA-25): retry on live job → clean 400; cancel live →
+  200 + stage cancelled + NO refund (policy) + retry → 200 with no recharge.
+  PASS.
+- Captions (QA-17/18/19): bad preset → 400; array body → 400; valid preset →
+  200; word-correction round-trip → 200; captions_off upload → 200; Arabic ASS
+  built verbatim, no reversal. PASS.
+- Export (QA-20): caps-on AND caps-off renders → h264 1080×1920, duration in
+  range, ffprobe OK, FULL frame decode with zero warnings. PASS.
+- UX audit (QA-21): served /app >50 KB, 0 duplicate IDs, all JS-referenced IDs
+  resolve, all inline scripts `node --check` clean, UI calls only existing
+  endpoints. PASS (after P0 fix).
+- Hygiene (QA-22): no ffmpeg.exe remains after terminal job. PASS.
+
+### 3.4 Externally blocked (recorded, not attempted further)
+- Real YouTube download success path (needs public-network egress to
+  YouTube; validation + graceful-failure paths are covered by QA-13/26).
+- Pixel/screenshot confirmation (no composited surface in this env, per
+  standing note); DOM + structural + API-level evidence above instead.
+
+### Roadmap
+Phase 3 DONE. Next: Phase 4 — security hardening.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 8) — PHASE 2: measured baseline, fixed 2 silent binary-stdout bugs, 2x–4x render win
 One-off profiler (`_perf_baseline.py`, deleted after the run per policy) against
 `test_media/base_5min.mp4` on this 8 GB machine, `faster-whisper` int8 CPU:
 

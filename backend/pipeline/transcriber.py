@@ -133,6 +133,29 @@ def _find_bin(name: str) -> str:
     raise FileNotFoundError(f"{name} not found on PATH or in backend/bin")
 
 
+def _has_audio_stream(video_path: str, job_id: str = "") -> bool:
+    """True when ffprobe sees at least one audio stream.
+
+    Phase 3 QA: a silent/no-audio-track upload reached faster-whisper's
+    decoder and blew up inside its internals ("tuple index out of range"),
+    which surfaced to the customer verbatim. Fail OPEN (True) when the
+    probe itself errors — the engine remains the final judge.
+    """
+    try:
+        r = proc_mod.run(
+            job_id,
+            [
+                _find_bin("ffprobe"), "-v", "error",
+                "-select_streams", "a", "-show_entries", "stream=index",
+                "-of", "csv=p=0", video_path,
+            ],
+            timeout=30,
+        )
+        return r.returncode == 0 and bool((r.stdout or "").strip())
+    except Exception:
+        return True
+
+
 def _get_duration(video_path: str, job_id: str = "") -> float:
     """Get video duration in seconds using ffprobe.
 
@@ -732,6 +755,13 @@ def transcribe(video_path: str, progress_cb=None, job_dir: str | Path | None = N
     # Get total duration to decide chunking strategy
     duration = _get_duration(video_path, job_id=job_id)
 
+    if not _has_audio_stream(video_path, job_id=job_id):
+        # Phase 3 QA: without this, an audio-less file reaches the engine
+        # decoder and fails with its internals ("tuple index out of range").
+        raise RuntimeError(
+            "This video has no audio track — clips need audible speech."
+        )
+
     if duration <= _CHUNKED_THRESHOLD:
         # Short video: process all at once (fast, low memory overhead)
         short_kwargs = dict(
@@ -744,28 +774,39 @@ def transcribe(video_path: str, progress_cb=None, job_dir: str | Path | None = N
         )
         if forced:
             short_kwargs["language"] = forced
-        seg_iter, info = model.transcribe(video_path, **short_kwargs)
-
         segments, words = [], []
-        total = info.duration or 1.0
+        info = None
+        try:
+            seg_iter, info = model.transcribe(video_path, **short_kwargs)
+            total = info.duration or 1.0
 
-        for seg in seg_iter:
-            segments.append({
-                "start": seg.start,
-                "end": seg.end,
-                "text": seg.text.strip(),
-            })
-            for w in seg.words or []:
-                words.append({
-                    "start": w.start,
-                    "end": w.end,
-                    "word": w.word.strip(),
+            for seg in seg_iter:
+                segments.append({
+                    "start": seg.start,
+                    "end": seg.end,
+                    "text": seg.text.strip(),
                 })
-            if progress_cb:
-                progress_cb(min(seg.end / total, 1.0))
+                for w in seg.words or []:
+                    words.append({
+                        "start": w.start,
+                        "end": w.end,
+                        "word": w.word.strip(),
+                    })
+                if progress_cb:
+                    progress_cb(min(seg.end / total, 1.0))
+        except Exception as e:
+            # Phase 3 QA: the engine can die inside its own decoder on
+            # silent/corrupt audio (observed: "tuple index out of range"
+            # with zero segments collected). Never leak that leaf to the
+            # customer; the cause stays chained for logs.
+            raise RuntimeError(
+                "No speech detected in this audio — the video may be silent "
+                "or have no usable audio track."
+            ) from e
 
         result = {
-            "language": info.language,
+            "language": (info.language if info is not None else None)
+            or "unknown",
             "segments": segments,
             "words": words,
         }
