@@ -450,3 +450,50 @@ def test_checkout_route_binds_session_user(client, monkeypatch):
     # Non-allowlisted product: 503 closed.
     r = s.post("/api/payments/dodo/checkout", json={"product_id": "nope"})
     assert r.status_code == 503, r.status_code
+
+
+def test_duplicate_delivery_ten_times_grants_once(isolated_data, monkeypatch):
+    """10 concurrent duplicate deliveries: exactly one grant, one row."""
+    import threading
+    monkeypatch.setenv("DODO_PRODUCT_IDS", "clpz-pro")
+    monkeypatch.setenv("DODO_DEFAULT_CREDITS", "100")
+    uid = _mkuser()
+    payload = _pay_payload(etype="payment.succeeded",
+                           email=db.get_user_by_id(uid)["email"])
+    results, errors = [], []
+    barrier = threading.Barrier(10)
+
+    def deliver(i):
+        try:
+            barrier.wait()
+            results.append(dodo.process_webhook(dict(payload), event_uid="evt_x10"))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=deliver, args=(i,)) for i in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, errors[:1]
+    assert sum(1 for r in results if r["created"]) == 1
+    assert sum(r["credits"] for r in results) == 100
+    assert db.get_credit_balance(uid) == 100
+    assert len(db.get_user_payments(uid)) == 1
+
+
+def test_checkout_route_without_key_is_503(client, monkeypatch):
+    """No API key anywhere: the route fails closed (checkout stays shut)."""
+    monkeypatch.delenv("DODO_PAYMENTS_API_KEY", raising=False)
+    monkeypatch.delenv("DODO_API_KEY", raising=False)
+    monkeypatch.setenv("DODO_PRODUCT_IDS", "pdt_pro")
+    from fastapi.testclient import TestClient
+    import main
+    s = TestClient(main.app, base_url="http://127.0.0.1:8000")
+    s.headers.update({"X-CLPZ-Capability": client.headers["X-CLPZ-Capability"],
+                      "Host": "127.0.0.1:8000"})
+    email = f"nokey_{uuid.uuid4().hex[:8]}@test.com"
+    assert s.post("/api/auth/signup",
+                  json={"email": email, "password": "ddpass123"}).status_code == 200
+    r = s.post("/api/payments/dodo/checkout", json={"product_id": "pdt_pro"})
+    assert r.status_code == 503, r.status_code

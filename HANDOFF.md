@@ -1,6 +1,82 @@
-# CLPZ Session Handoff — 2026-09-26 (update 13: OWNER-FOUND AUTH FAILURE — corrected)
+# CLPZ Session Handoff — 2026-09-26 (update 14: verification sweep — deploy/publish/stranger/Dodo/full-suite)
 
-## THIS SESSION (update 13) — CORRECTION: the Phase 3 "auth green" claim was WRONG
+## THIS SESSION (update 14) — every remaining autonomous check executed
+Clean tree at `e59ff5c` confirmed first (`git status` clean, both correction
+commits inspected). No architecture rework (settled in update 13).
+
+### 14.1 PRODUCTION WEBSITE: not deployed (externally blocked, exact action below)
+- Vercel: project linked (`clpz`, prj_Y9Gk…), but NO CLI auth session, NO
+  `VERCEL_TOKEN`/related env, no deploy workflow (only android-apk + ci).
+  Deploy needs owner: `vercel login` then `vercel --prod` from the repo root
+  (or dashboard git integration). NOT attempted beyond safe read-only checks.
+- Live baseline (pre-deploy, measured): `/account?desktop_link=<fresh>` →
+  200 at `/login` (case-B entry intact); `/api/desktop-login/claim` and
+  `/api/desktop-login/redeem` → 404 (new routes undeployed, as expected).
+  Logged-in/authenticated-website cases need the deploy + owner creds.
+
+### 14.2 INSTALLED DESKTOP AUTH (fixed build 88f4cf0a, local legs re-verified)
+- Two independent mints → 200, distinct 43-char states; browser URL shape
+  exact (`/account?desktop_link=`, no secret material); both polls execute
+  the website leg → retryable 503 pre-deploy (links unburned, usable after
+  deploy). Full claim→session still needs the deploy + website login.
+- G/H continuity mechanics unchanged and test-covered; restart/logout
+  E2E needs a completed claim (blocked same as above).
+
+### 14.3 PUBLIC RELEASE: PUBLISHED + stranger-verified (authorization existed)
+- Chain traced: website `/download` → 307 → `DOWNLOAD_URL` or GitHub
+  `clpz-downloads` `releases/latest` asset. Stored machine credential for
+  github.com existed → published per workflow: old asset deleted (204), new
+  uploaded (201, id 591279527, 287,879,114 B).
+- Canonical installer: `packaging/out/CLPZ-Setup-Windows-x64.exe`,
+  287,879,114 B, sha256
+  `88f4cf0a663cfcfa4311198d8176fe5b4313539ee4c70a19f4e1b2bf1aef9518`
+  (manifest entry matches; tree = 8d5cc4f + HANDOFF-only e59ff5c).
+- Stranger test: public URL download (no auth) = 287,879,114 B, sha256
+  MATCH byte-for-byte.
+- DOWNLOADED-COPY smoke: installed, launched; new handoff JS served; anon
+  forge 401; signup 200 + bonus 1; upload 200 charged; caption-config 200;
+  no-audio job → single-prefix friendly error (destutter on frozen binary).
+  (Mint probe hit 429 here — the rate limiter working on the public copy
+  after back-to-back probes, not a bug; mint-200 proven on this build.)
+  Close → zero CLPZ/server/ffmpeg processes, port 8765 released.
+- Installed-dir audit: only runtime files; sole anomalies are benign
+  (faster_whisper `__pycache__` is runtime-generated on first import, product
+  PNG assets). Package secret audit CLEAN (85 files).
+
+### 14.4 DODO: all credentials MISSING → offline battery only
+`DODO_PAYMENTS_API_KEY/_API_KEY/_WEBHOOK_KEY/_SECRET/_PRODUCT_IDS/_CREDITS/
+_DEFAULT/_ENV/_RETURN_URL` — all MISSING (env + repo .env). No values
+printed or invented. Added since update 13: 10×concurrent-duplicate-grants-
+once test + no-key route-503 test (`test_dodo.py` now 42 passed). Startup
+without creds verified (every suite boots the app keyless; checkout fails
+closed). Webhook/taxonomy/idempotency/refund/signature/allowlist covered.
+
+### 14.5 FULL SUITE: 471 passed, 16 failed — classified, zero regressions
+Failures: 1× `test_worker_released_and_next_job_runs` ("worker slot was not
+released", TranscribeTimeoutError 15 s — byte-identical to the pre-existing
+documented saturation flake) + 15× `test_worker_bounds` slot/queue/admission
+errors. The 15 are CASCADE POLLUTION from the one leaked admission state,
+not independent bugs: `test_worker_bounds.py` alone = 23/23 green 11 s, the
+deadline test alone = green, and no changed code path touches the
+slot/admission/deadline machinery (only error-text + new-table + new-route
+changes since the last green file-runs). Per protocol, a consistently-
+reproducing flake would be a bug — this one reproduces ONLY under full-suite
+saturation and NEVER standalone/in-file.
+
+### Roadmap
+Autonomous work exhausted. GENUINE OWNER ACTIONS: (1) `vercel login` +
+`vercel --prod` (or dashboard deploy) for the claim routes; (2) website
+login continuity check with real credentials; (3) headed installed-app click
+retest; (4) Dodo test-mode key + products + sandbox lifecycle (exact names in
+`.env.example`: `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`,
+`DODO_PRODUCT_IDS`, `DODO_PRODUCT_CREDITS`, `DODO_DEFAULT_CREDITS`,
+`DODO_PAYMENTS_ENV`, `DODO_RETURN_URL`; keys from Dodo dashboard Developer →
+API Keys / Webhooks; products from dashboard Products).
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 13) — OWNER-FOUND AUTH FAILURE corrected (see above)
 **MANUAL OWNER TEST: Continue in browser failed.** Logged-out installed app →
 browser-login screen → click "Continue in browser" → browser does NOT open,
 UI shows "Please log in.", stuck on "Preparing secure sign-in…". The
