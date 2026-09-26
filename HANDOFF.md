@@ -1,6 +1,82 @@
-# CLPZ Session Handoff — 2026-09-26 (update 17: PRODUCTION DEPLOYED, one env gap left)
+# CLPZ Session Handoff — 2026-09-27 (update 18: ONE authoritative credit system)
 
-## THIS SESSION (update 17) — website is live in production; auth blocked on Supabase env
+## THIS SESSION (update 18) — Supabase is the single spend authority
+Same user, same identity, same balance on website and desktop. No invented
+second system: every new server path extends the existing Supabase schema,
+cloud-device sessions, and Gumroad-ping fulfillment patterns.
+
+### 18.1 Authority determination (traced, not guessed)
+- Website profile/name: Supabase `profiles` (+ auth.users email).
+- `credit_accounts` + append-only `credit_transactions` (unique key index)
+  + `credit_buckets` (subscription/purchased, defined spend order) +
+  `grant_credits` v2 (advisory-locked, key-scoped) + `spend_credits`
+  (atomic, FOR UPDATE) + `webhook_events` inbox already exist (0001/0002).
+- Old split: trigger seeded cloud 0 while desktop granted local 1;
+  charging/refunds/Dodo all local-only. Device sessions (0003) already
+  authenticate desktop↔website server-to-server — extended, not replaced.
+
+### 18.2 What was built
+- `supabase/migrations/0005_canonical_credits.sql` (NEW, 0001–0004
+  untouched): trigger seeds bonus 1 + ledger row; conservative backfill
+  (zero-balance AND zero positive txns only, re-runnable); atomic
+  idempotent `consume_credits` (per-user lock, replay/conflict/insufficient
+  semantics, refund-voided replay re-charges); `refund_credits` (same
+  guards); `desktop_login_links.user_id` + burn-and-mint-token redeem
+  (30-day `cloud_device_sessions` row, hex token matching desktop shape).
+- Website trusted APIs (device-token Bearer, strict validation):
+  `/api/desktop/account|credits/{consume,refund,transactions,charged}|device`
+  (revoke), `/api/desktop-login/redeem` (now returns email + token),
+  claim passes `user_id`; `/api/dodo/webhook|checkout` (Standard Webhooks,
+  exact event taxonomy, allowlist, metadata-bound Supabase id, inbox +
+  atomic RPCs). Shared libs (`desktop-auth`, `desktop-login`,
+  `dodo-webhook`) stay node:test-friendly.
+- Desktop (`backend/website_authority.py`): DPAPI token store
+  (`desktop-device.dat`, separate from cloud), HTTPS client, fail-closed
+  errors (401/402/409/503 mapping, never silent local spend when linked).
+  `credits.py` delegates linked→website else historical-local (zero test
+  churn; shipped UI only ever links). Poll stores the device token;
+  `/me` overlays canonical identity; logout revokes server-side +
+  drops local; admin mutations fail closed with dashboard pointer.
+  Charge-failure rollback probes canonical spend proof (`was_charged`)
+  before refunding — unproven debits heal via idempotent retry, never
+  blind refunds. Retry stays free, cancel stays no-refund (unchanged).
+- Local Dodo HTTP routes REMOVED (dead surface + split-brain hazard; Dodo
+  can only reach the public site, keys never existed locally). `dodo.py`
+  module + 35 unit tests intact.
+
+### 18.3 Tests (all green where runnable here)
+- Backend `test_canonical_authority.py` (11, real-HTTP stub website):
+  identity/balance unity, canonical-only spend (local ledger empty),
+  sequential + TRUE-concurrent exact-one, retry-free, cancel-no-refund,
+  offline-503 with zero local spend, forged-token 401, logout revoke,
+  unlinked-local parity, response-loss refund + void-recharge, unproven
+  never-refunded. New ×10-style race caught a REAL report bug (fixed in
+  `dodo.py` + `gumroad.py`: report only actually-granted credits).
+- Website 9/9 node tests + tsc + eslint clean. SQL contract files written
+  for CI/owner (`canonical_credits.sql`, updated role/device tests) —
+  NOT runnable here (no local PostgreSQL; stated, not claimed).
+- Full suite: **508 passed**, 1 pre-existing saturation flake (deadline,
+  3/3 standalone after). Affected-file runs: 283 + 84 + 93 green.
+
+### 18.4 Deployed + production-verified (code plane)
+Production deploy READY with all new routes in the table; live probes:
+desktop APIs correctly gated (401/400, no 404/500); public copy clean.
+Supabase plane still owner-blocked: service-role env NOW PRESENT (owner
+acted) but 0003/0004/0005 SQL unapplied → approvals still 503. Exact
+remaining owner SQL: 0003 (if cloud flow wanted) + 0004 + 0005 in the
+Supabase SQL editor, then `npx vercel --prod`.
+
+### Roadmap / owner actions
+(1) Run 0003/0004/0005 SQL + redeploy; (2) Cases A/B/C with real
+credentials (signup bonus should read 1 on BOTH surfaces for the same
+account); (3) publish current installer only after auth passes (local
+installer predates this backend change — rebuild + reinstall before any
+release); (4) Dodo sandbox creds (unchanged).
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 17) — production deploy (see below)
 Vercel device-flow login completed by the owner mid-session; no architecture
 was redone.
 

@@ -246,8 +246,16 @@ def test_flat_payload_shape_tolerated(isolated_data, monkeypatch):
     assert r["credits"] == 100
 
 
-# ── live route ─────────────────────────────────────────────────────────
-
+# ── removed local HTTP surface ─────────────────────────────────────────
+# The local /api/payments/dodo/* routes were deleted: Dodo can only reach
+# the PUBLIC website, never a localhost backend, and the local keys were
+# never configured — a local inbox would be dead surface and a split-brain
+# hazard. Production fulfillment lives in website/app/api/dodo/* (covered
+# by website/tests/cloud-contract.mjs). What covered the deleted routes:
+#   test_route_rejects_* / test_route_verified_* (webhook gate) and
+#   test_checkout_route_* (session creation) now live as website contract
+#   tests + the module tests below, which are unchanged and still green.
+# This fixture remains for potential in-process app checks.
 @pytest.fixture
 def client(isolated_data, monkeypatch):
     """In-process API client (same process => setenv controls the route)."""
@@ -258,67 +266,6 @@ def client(isolated_data, monkeypatch):
                    follow_redirects=True)
     c.headers.update({"X-CLPZ-Capability": token, "Host": "127.0.0.1:8000"})
     return c
-
-
-def _dodo_post(client, body: bytes, secret: str = SECRET, skew: int = 0):
-    h = _hdrs(body, secret=secret, skew=skew)
-    return client.post("/api/payments/dodo/webhook", content=body,
-                       headers={"Content-Type": "application/json",
-                                "webhook-id": h["wid"],
-                                "webhook-timestamp": h["ts"],
-                                "webhook-signature": h["sig"]})
-
-
-def test_route_rejects_bad_signature_stale_and_json(client, monkeypatch):
-    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
-    monkeypatch.setattr(dodo.config, "DEBUG", False)
-    body = json.dumps(_pay_payload()).encode()
-    h = _hdrs(body, secret="wrong-secret")
-    r = client.post("/api/payments/dodo/webhook", content=body,
-                    headers={"Content-Type": "application/json",
-                             "webhook-id": h["wid"], "webhook-timestamp": h["ts"],
-                             "webhook-signature": h["sig"]})
-    assert r.status_code == 403, r.status_code
-    h = _hdrs(body, skew=-600)
-    r = client.post("/api/payments/dodo/webhook", content=body,
-                    headers={"Content-Type": "application/json",
-                             "webhook-id": h["wid"], "webhook-timestamp": h["ts"],
-                             "webhook-signature": h["sig"]})
-    assert r.status_code == 403, r.status_code
-    h = _hdrs(b"not-json{{{")
-    r = client.post("/api/payments/dodo/webhook", content=b"not-json{{{",
-                    headers={"Content-Type": "application/json",
-                             "webhook-id": h["wid"], "webhook-timestamp": h["ts"],
-                             "webhook-signature": h["sig"]})
-    assert r.status_code == 400, r.status_code
-    r = client.post("/api/payments/dodo/webhook", content=b"x" * (2 * 1024 * 1024),
-                    headers={"Content-Type": "application/json"})
-    assert r.status_code == 413, r.status_code
-
-
-def test_route_verified_unknown_buyer_grants_zero(client, monkeypatch):
-    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
-    monkeypatch.setenv("DODO_PRODUCT_IDS", "clpz-pro")
-    monkeypatch.setattr(dodo.config, "DEBUG", False)
-    forged = json.dumps(_pay_payload(email="ghost@nowhere.test")).encode()
-    r = _dodo_post(client, forged)
-    assert r.status_code == 200, r.status_code
-    assert r.json().get("credits", 0) == 0
-
-
-def test_route_verified_sale_grants_bound_user(client, monkeypatch):
-    """End-to-end through the HTTP route: verified payload + metadata-bound
-    user -> 200 with the grant."""
-    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
-    monkeypatch.setenv("DODO_PRODUCT_IDS", "clpz-pro")
-    monkeypatch.setenv("DODO_DEFAULT_CREDITS", "100")
-    monkeypatch.setattr(dodo.config, "DEBUG", False)
-    uid = _mkuser()
-    payload = _pay_payload(email="stranger@nowhere.test", uid=uid)
-    r = _dodo_post(client, json.dumps(payload).encode())
-    assert r.status_code == 200, r.text[:200]
-    assert r.json().get("credits") == 100
-    assert db.get_credit_balance(uid) == 100
 
 
 # ── checkout sessions ──────────────────────────────────────────────────
@@ -412,44 +359,11 @@ def test_checkout_provider_outage_is_unavailable(monkeypatch):
         dodo.create_checkout_session("u", "e@x.co", "pdt_pro")
 
 
-def test_checkout_route_binds_session_user(client, monkeypatch):
-    """HTTP route: authenticated caller gets a session for an allowlisted
-    product; anonymous gets 401; unconfigured gets 503 (closed)."""
-    import requests as _rq
-    _checkout_env(monkeypatch)
-
-    class Resp:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {"checkout_url": "https://checkout.dodopayments.com/s/abc"}
-
-    seen = []
-    monkeypatch.setattr(_rq, "post",
-                        lambda *a, **k: seen.append(k["json"]) or Resp())
-    # Anonymous: 401 (auth required to bind the buyer server-side).
-    from fastapi.testclient import TestClient
-    import main
-    naked = TestClient(main.app, base_url="http://127.0.0.1:8000")
-    naked.headers.update({"X-CLPZ-Capability": client.headers["X-CLPZ-Capability"],
-                          "Host": "127.0.0.1:8000"})
-    r = naked.post("/api/payments/dodo/checkout", json={"product_id": "pdt_pro"})
-    assert r.status_code == 401, r.status_code
-    # Authenticated: signup first, then checkout.
-    s = TestClient(main.app, base_url="http://127.0.0.1:8000")
-    s.headers.update({"X-CLPZ-Capability": client.headers["X-CLPZ-Capability"],
-                      "Host": "127.0.0.1:8000"})
-    email = f"shopper_{uuid.uuid4().hex[:8]}@test.com"
-    assert s.post("/api/auth/signup",
-                  json={"email": email, "password": "ddpass123"}).status_code == 200
-    r = s.post("/api/payments/dodo/checkout", json={"product_id": "pdt_pro"})
-    assert r.status_code == 200, r.text[:200]
-    assert r.json()["checkout_url"].startswith("https://checkout.dodopayments.com/")
-    assert seen and seen[0]["metadata"]["clpz_user_id"]
-    # Non-allowlisted product: 503 closed.
-    r = s.post("/api/payments/dodo/checkout", json={"product_id": "nope"})
-    assert r.status_code == 503, r.status_code
+# NOTE: test_checkout_route_binds_session_user and
+# test_checkout_route_without_key_is_503 covered the deleted local checkout
+# route; its contract (auth binding, allowlist, fail-closed) now lives in
+# website/app/api/dodo/checkout/route.ts. The local dodo.py session builder
+# above keeps equivalent unit coverage.
 
 
 def test_duplicate_delivery_ten_times_grants_once(isolated_data, monkeypatch):
@@ -480,20 +394,3 @@ def test_duplicate_delivery_ten_times_grants_once(isolated_data, monkeypatch):
     assert sum(r["credits"] for r in results) == 100
     assert db.get_credit_balance(uid) == 100
     assert len(db.get_user_payments(uid)) == 1
-
-
-def test_checkout_route_without_key_is_503(client, monkeypatch):
-    """No API key anywhere: the route fails closed (checkout stays shut)."""
-    monkeypatch.delenv("DODO_PAYMENTS_API_KEY", raising=False)
-    monkeypatch.delenv("DODO_API_KEY", raising=False)
-    monkeypatch.setenv("DODO_PRODUCT_IDS", "pdt_pro")
-    from fastapi.testclient import TestClient
-    import main
-    s = TestClient(main.app, base_url="http://127.0.0.1:8000")
-    s.headers.update({"X-CLPZ-Capability": client.headers["X-CLPZ-Capability"],
-                      "Host": "127.0.0.1:8000"})
-    email = f"nokey_{uuid.uuid4().hex[:8]}@test.com"
-    assert s.post("/api/auth/signup",
-                  json={"email": email, "password": "ddpass123"}).status_code == 200
-    r = s.post("/api/payments/dodo/checkout", json={"product_id": "pdt_pro"})
-    assert r.status_code == 503, r.status_code

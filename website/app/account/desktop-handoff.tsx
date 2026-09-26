@@ -28,7 +28,7 @@ export async function DesktopHandoff({ state }: { state: string }) {
     </section></main>;
   }
   const admin = createSupabaseAdmin();
-  const result = await approveDesktopLogin(admin, state, user.email);
+  const result = await approveDesktopLogin(admin, state, user.email, user.id);
   if (!result.ok) {
     return <main><section className="account shell">
       <p className="section-index">DESKTOP SIGN-IN</p>

@@ -2,7 +2,7 @@
 --
 -- Runs against ANY disposable local PostgreSQL (never a production Supabase
 -- project). Creates Supabase-equivalent roles (anon, authenticated,
--- service_role), applies migrations 0001 + 0002, then asserts:
+-- service_role), applies migrations 0001–0005, then asserts:
 --   - RLS: A cannot read B's rows; anon cannot read anything user-scoped
 --   - anon/authenticated cannot execute grant_credits / spend_credits
 --   - anon/authenticated cannot write payments/credit_accounts/entitlements
@@ -172,10 +172,12 @@ begin
         null; -- expected conflict
     end;
     -- Different users, different keys: independent grants apply.
+    -- (0005 seeds each fixture user with the canonical 1-credit bonus, so
+    -- the base is 1 + 99 here, not 99.)
     perform public.grant_credits(v_b, 7, 'purchase', 'd', 'order-2', 'order-key-2');
     select balance into v_bal from public.credit_accounts where user_id = v_b;
-    if v_bal <> 99 + 7 then
-        raise exception 'T4 FAIL: B balance % != 106 (distinct grants suppressed?)', v_bal;
+    if v_bal <> 1 + 99 + 7 then
+        raise exception 'T4 FAIL: B balance % != 107 (distinct grants suppressed?)', v_bal;
     end if;
     raise notice 'T4 PASS: replay scope + conflict semantics correct';
 end $$;

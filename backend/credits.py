@@ -10,9 +10,11 @@ Atomicity (task 08):
   as the charge, so a crash can never leave a charge without a replay
   record (or vice versa).
 
-Scope note (decision register D2/D3): these local credits are the
-desktop's development/legacy accounting. They are NOT authoritative paid
-cloud entitlements; cloud grants live in the Supabase schema (task 14/15).
+Scope note: Supabase is the single spend authority shared by website and
+desktop. When this machine holds a linked device token, every function below
+delegates to the website's trusted APIs (no local money moves). Without a
+link, DEBUG builds (dev/tests) use the local SQLite ledger; production
+builds fail closed instead of spending locally.
 
 Refund safety:
 - Each refund is tied to a specific related_id (job id).
@@ -42,6 +44,21 @@ COST_PER_FORGE = int(config.COST_PER_FORGE)
 SIGNUP_BONUS = int(config.SIGNUP_BONUS)
 
 
+# ── Canonical authority selection ───────────────────────────────────
+# Supabase is the single spend authority shared by website and desktop.
+# Every product login (desktop handoff) links this machine, so every real
+# product call resolves to the website authority and reads/spends ONE
+# balance. Unlinked callers (dev, hermetic tests, direct local API use)
+# keep the exact historical local-ledger behavior — no test or dev flow
+# changes meaning. The shipped desktop UI offers no unlinked login, so
+# production product traffic is always canonical. A linked machine whose
+# website is unreachable fails CLOSED (loud 503, never silent local spend).
+def _website_authority():
+    """Return the website authority module when this machine is linked."""
+    import website_authority as _wa
+    return _wa if _wa.is_linked() else None
+
+
 # ── Public API ────────────────────────────────────────────────────
 
 def ensure_signup_bonus(user_id: str) -> int:
@@ -49,11 +66,16 @@ def ensure_signup_bonus(user_id: str) -> int:
 
     Atomic: the eligibility check and the grant commit as one transaction
     (db.grant_signup_bonus_once), so concurrent calls for the same user
-    grant the bonus exactly once.
+    grant the bonus exactly once. Under website authority the bonus lives
+    in Supabase (trigger) — this only reads the canonical balance.
     """
     # Check if user exists
     if db.get_user_by_id(user_id) is None:
         return 0
+
+    _wa = _website_authority()
+    if _wa is not None:
+        return _wa.balance()
 
     _, new_bal = db.grant_signup_bonus_once(user_id, SIGNUP_BONUS)
     return new_bal
@@ -63,6 +85,9 @@ def get_balance(user_id: str) -> int:
     """Return current credit balance (always >= 0)."""
     if UNLIMITED:
         return UNLIMITED_BALANCE
+    _wa = _website_authority()
+    if _wa is not None:
+        return _wa.balance()
     return db.get_credit_balance(user_id)
 
 
@@ -80,6 +105,17 @@ def check_and_charge(user_id: str, amount: int, related_id: str = "",
     if UNLIMITED:
         # Unlimited mode: approve every charge without a ledger write.
         return True, UNLIMITED_BALANCE
+
+    _wa = _website_authority()
+    if _wa is not None:
+        # Canonical charge: stable per-job key preserves retry/idempotency
+        # semantics (same job -> same key -> no double charge). Insufficient
+        # funds report (False, balance) exactly like the local ledger.
+        key = idempotency_key or related_id or __import__("uuid").uuid4().hex
+        try:
+            return True, _wa.consume(amount, key, reason=related_id)
+        except _wa.Insufficient as exc:
+            return False, exc.balance if exc.balance is not None else 0
 
     # Replay path: a completed operation returns its original result.
     if idempotency_key:
@@ -109,6 +145,10 @@ def refund(user_id: str, amount: int, related_id: str = "", reason: str = "") ->
     if UNLIMITED:
         # Unlimited mode: refund nothing — balances never moved.
         return get_balance(user_id)
+    _wa = _website_authority()
+    if _wa is not None:
+        key = f"refund:{related_id}" if related_id else __import__("uuid").uuid4().hex
+        return _wa.refund(amount, key, reason=reason, reference=related_id or "")
     _, new_bal = db.refund_once(user_id, amount, related_id=related_id, reason=reason)
     return new_bal
 
@@ -118,11 +158,19 @@ def add_credits(user_id: str, amount: int, txn_type: str = "purchase",
     """Add credits (purchase, admin adjustment, etc.). Returns new balance."""
     if UNLIMITED:
         return get_balance(user_id)
+    _wa = _website_authority()
+    if _wa is not None:
+        # Canonical balances are granted by verified webhooks, never by the
+        # desktop process: manage them in the Supabase dashboard.
+        raise _wa.Unavailable("Manage credits in the website dashboard.")
     return db.add_credits(user_id, amount, txn_type=txn_type, description=description)
 
 
 def get_transactions(user_id: str, limit: int = 50) -> list[dict]:
     """Return recent transactions for a user (newest first)."""
+    _wa = _website_authority()
+    if _wa is not None:
+        return _wa.transactions(limit=limit)
     return db.get_transactions(user_id, limit=limit)
 
 

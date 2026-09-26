@@ -20,23 +20,26 @@ export type ApprovalDb = {
   };
 };
 
-/** Approve a desktop sign-in state for an authenticated email.
+/** Approve a desktop sign-in state for an authenticated user.
  *
  * Shared by the /account?desktop_link= auto-claim view and the
  * /api/desktop-login/claim route so both enforce the same rules: opaque
- * state shape, authenticated email, hashed at rest, short TTL, re-claim
- * overwrites (single-use burn happens at redeem, not here).
+ * state shape, authenticated user (id + email), hashed at rest, short TTL,
+ * re-claim overwrites (single-use burn happens at redeem, not here).
  */
 export async function approveDesktopLogin(
-  db: ApprovalDb, state: unknown, email: unknown,
+  db: ApprovalDb, state: unknown, email: unknown, userId: unknown,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!validState(state)) return { ok: false, error: "Invalid sign-in link" };
   if (typeof email !== "string" || email.length < 3 || email.length > 254 || !email.includes("@")) {
     return { ok: false, error: "Sign in required" };
   }
+  if (typeof userId !== "string" || userId.length < 8) {
+    return { ok: false, error: "Sign in required" };
+  }
   try {
     const { error } = await db.from("desktop_login_links").upsert({
-      state_hash: digestState(state as string), email,
+      state_hash: digestState(state as string), email, user_id: userId,
       expires_at: new Date(Date.now() + DESKTOP_LOGIN_TTL_SECONDS * 1000).toISOString(),
       used_at: null,
     }, { onConflict: "state_hash" });

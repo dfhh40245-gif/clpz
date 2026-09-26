@@ -10,32 +10,35 @@
 # trees and local-only folders, keep everything the build reads.
 # NOTE: the website build reads ONLY website/ (+ root vercel.json). The
 # 100 MB upload cap requires excluding every build-irrelevant tree.
-backend/
-desktop/
-.venv/
-packaging/
-models/
-qelvra-feature-complete-platform-implementation/
-frontend-app/
-test_media/
-phaseb/
-edit/
-CLPZ_/
-clpz manus version/
-.freebuff/
-.android-run-logs*/
-Codex Image*.png
+# Leading slashes anchor matches to the repo root: a bare `desktop/` would
+# also exclude website/app/api/desktop/ (lesson learned 2026-09-26).
+/backend/
+/desktop/
+/.venv/
+/packaging/
+/models/
+/qelvra-feature-complete-platform-implementation/
+/frontend-app/
+/test_media/
+/phaseb/
+/edit/
+/CLPZ_/
+/clpz manus version/
+/.freebuff/
+/.android-run-logs*/
+/Codex Image*.png
 *.mp4
 *.mp3
-backend/bin/
-backend/test_data/
-data/
-data-experimental/
-docs/ui-checks/
-docs/local-experimental/
-frontend-app/node_modules/
-website/node_modules/
-website/.next/
-website/.vercel/
-mobile-android/build/
-mobile-android/.gradle/
+/backend/bin/
+/backend/test_data/
+/data/
+/data-experimental/
+/docs/ui-checks/
+/docs/local-experimental/
+/frontend-app/node_modules/
+/website/node_modules/
+/website/.next/
+/website/.vercel/
+/mobile-android/build/
+/mobile-android/.gradle/
+/mobile-android/

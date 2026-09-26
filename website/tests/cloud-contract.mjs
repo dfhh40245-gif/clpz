@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { digest, newSecret, validSecret, sameOriginPost } from "../lib/cloud-device.ts";
 import { readCloudAccount } from "../lib/cloud-account.ts";
 import { approveDesktopLogin } from "../lib/desktop-login.ts";
+import { bearerToken, resolveDeviceUser, validDeviceToken } from "../lib/desktop-auth.ts";
+import { allowedProduct, dodoStatus, normalizeDodo, verifyDodoSignature } from "../lib/dodo-webhook.ts";
 
 test("device code/state use independent high-entropy values and fixed digests", () => {
   const code = newSecret(), state = newSecret();
@@ -57,16 +59,85 @@ function fakeApprovalDb(rows, fail = false) {
 
 test("desktop auto-claim approves shaped states, rejects the rest", async () => {
   const rows = [];
-  const ok = await approveDesktopLogin(fakeApprovalDb(rows), newSecret(), "owner@example.com");
+  const ok = await approveDesktopLogin(fakeApprovalDb(rows), newSecret(), "owner@example.com", "user-00000001");
   assert.deepEqual(ok, { ok: true });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].used_at, null);
   assert.equal(rows[0].email, "owner@example.com");
+  assert.equal(rows[0].user_id, "user-00000001");
   for (const bad of ["short", "", "../..", "x".repeat(200)]) {
-    assert.deepEqual((await approveDesktopLogin(fakeApprovalDb([]), bad, "owner@example.com")).ok, false);
+    assert.deepEqual((await approveDesktopLogin(fakeApprovalDb([]), bad, "owner@example.com", "u")).ok, false);
   }
-  assert.deepEqual((await approveDesktopLogin(fakeApprovalDb([]), newSecret(), "no-email")).ok, false);
-  assert.deepEqual((await approveDesktopLogin(fakeApprovalDb(rows, true), newSecret(), "owner@example.com")).ok, false);
+  assert.deepEqual((await approveDesktopLogin(fakeApprovalDb([]), newSecret(), "no-email", "u")).ok, false);
+  assert.deepEqual((await approveDesktopLogin(fakeApprovalDb([]), newSecret(), "o@e.co", "")).ok, false);
+  assert.deepEqual((await approveDesktopLogin(fakeApprovalDb(rows, true), newSecret(), "owner@example.com", "u")).ok, false);
+});
+
+function fakeSessionLookup(tokenHash, userId, { expired = false, revoked = false } = {}) {
+  return async (hash) => {
+    if (hash !== tokenHash) return null;
+    return {
+      user_id: userId,
+      expires_at: expired ? "2000-01-01T00:00:00Z" : "2999-01-01T00:00:00Z",
+      revoked_at: revoked ? "2026-01-01T00:00:00Z" : null,
+    };
+  };
+}
+
+test("device-token auth resolves owners, rejects forgeries", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "t".repeat(43);
+  const hash = createHash("sha256").update(token, "utf8").digest("hex");
+  const good = await resolveDeviceUser(fakeSessionLookup(hash, "user-9"), token);
+  assert.deepEqual(good, { ok: true, user_id: "user-9" });
+  // Unknown hash, malformed token, expired and revoked sessions all fail.
+  assert.deepEqual((await resolveDeviceUser(async () => null, token)).ok, false);
+  assert.deepEqual((await resolveDeviceUser(fakeSessionLookup(hash, "user-9"), "short")).ok, false);
+  assert.deepEqual((await resolveDeviceUser(fakeSessionLookup(hash, "user-9", { expired: true }), token)).ok, false);
+  assert.deepEqual((await resolveDeviceUser(fakeSessionLookup(hash, "user-9", { revoked: true }), token)).ok, false);
+  assert.deepEqual((await resolveDeviceUser(async () => { throw new Error("down"); }, token)).ok, false);
+  assert.equal(bearerToken(new Request("https://x", { headers: { authorization: `Bearer ${token}` } })), token);
+  assert.equal(bearerToken(new Request("https://x")), null);
+  assert.equal(validDeviceToken(token), true);
+  assert.equal(validDeviceToken("short"), false);
+});
+
+test("dodo taxonomy grants and reverses exactly the documented events", () => {
+  const paid = ["payment.succeeded", "subscription.active", "subscription.renewed"];
+  for (const t of paid) assert.equal(dodoStatus(t), "paid", t);
+  for (const t of ["refund.succeeded", "dispute.lost"]) assert.equal(dodoStatus(t), "refunded", t);
+  for (const t of ["subscription.cancelled", "subscription.expired", "subscription.on_hold",
+                   "subscription.paused", "subscription.failed"]) {
+    assert.equal(dodoStatus(t), "cancelled", t);
+  }
+  for (const t of ["payment.failed", "payment.processing", "payment.cancelled", "refund.failed",
+                   "dispute.won", "dispute.opened", "subscription.past_due", "subscription.updated",
+                   "license_key.created", "payout.success", "credit.added",
+                   "payment.pre_succeeded", "super.deal", ""]) {
+    assert.equal(dodoStatus(t), "ignored", t);
+  }
+  assert.equal(allowedProduct("pdt_1", "pdt_1,pdt_2"), true);
+  assert.equal(allowedProduct("pdt_x", "pdt_1,pdt_2"), false);
+  assert.equal(allowedProduct("anything", ""), true);
+  const flat = normalizeDodo({ type: "payment.succeeded",
+    data: { payment_id: "pay_1", product_id: "pdt_1", amount: 2900,
+      customer: { email: "Buyer@Example.com" }, metadata: { supabase_user_id: "u-1" } } });
+  assert.equal(flat.status, "paid");
+  assert.equal(flat.email, "buyer@example.com");
+  assert.equal(flat.supabaseUserId, "u-1");
+  assert.equal(normalizeDodo({ nonsense: 1 }).status, "ignored");
+});
+
+test("dodo webhook signatures verify over raw bodies with skew control", async () => {
+  const { createHmac } = await import("node:crypto");
+  const secret = Buffer.from("test-key-12345").toString("base64");
+  const body = '{"type":"payment.succeeded"}', wid = "evt_1", ts = Math.floor(Date.now() / 1000);
+  const mac = createHmac("sha256", Buffer.from("test-key-12345")).update(`${wid}.${ts}.${body}`).digest("base64");
+  assert.equal(verifyDodoSignature(body, wid, String(ts), `v1,${mac}`, secret), true);
+  assert.equal(verifyDodoSignature(body + "x", wid, String(ts), `v1,${mac}`, secret), false);
+  assert.equal(verifyDodoSignature(body, wid, String(ts - 301), `v1,${mac}`, secret), false);
+  assert.equal(verifyDodoSignature(body, wid, String(ts), "v1,AAAA", secret), false);
+  assert.equal(verifyDodoSignature(body, null, String(ts), `v1,${mac}`, secret), false);
 });
 
 function fakeCloudDb(rows, fail = false) {

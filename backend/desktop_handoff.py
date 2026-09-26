@@ -31,6 +31,7 @@ DEFAULT_SITE = "https://clpzit.vercel.app"
 REDEEM_PATH = "/api/desktop-login/redeem"
 TIMEOUT_SECONDS = 10
 
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 _EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,253}\.[^@\s]{2,63}$")
 
 
@@ -63,12 +64,14 @@ def site_origin() -> str:
     return configured
 
 
-def redeem_with_website(state: str, *, now: float | None = None) -> str:
-    """Burn-and-confirm a website approval. Returns the approved email.
+def redeem_with_website(state: str, *, now: float | None = None) -> tuple[str, str]:
+    """Burn-and-confirm a website approval. Returns (email, device_token).
 
-    Raises HandoffNotApproved when the website reports the state pending,
-    invalid, expired, or already used. Raises HandoffUnavailable on transport
-    problems or malformed website answers. ``now`` is test-only plumbing.
+    The device token authenticates this machine to the trusted desktop APIs
+    (DPAPI-stored, never logged, never in URLs). Raises HandoffNotApproved
+    when the website reports the state pending, invalid, expired, or already
+    used. Raises HandoffUnavailable on transport problems or malformed
+    website answers. ``now`` is test-only plumbing.
     """
     _ = now  # reserved for deterministic tests of future TTL logic
     origin = site_origin()
@@ -101,7 +104,11 @@ def redeem_with_website(state: str, *, now: float | None = None) -> str:
             or not _EMAIL_RE.match(email.strip().lower())):
         raise HandoffUnavailable(
             "The CLPZ website answer failed validation. Please retry.")
-    return email.strip().lower()
+    token = body.get("device_token")
+    if (not isinstance(token, str) or not _TOKEN_RE.match(token)):
+        raise HandoffUnavailable(
+            "The CLPZ website answer failed validation. Please retry.")
+    return email.strip().lower(), token
 
 
 def find_or_create_local_user(email: str) -> dict:

@@ -231,8 +231,18 @@ def cancel_job(job_id: str) -> bool:
 
 
 def _rollback_failed_submission(job_id: str, user_id: str | None,
-                                reason: str, idempotency_key: str = "") -> None:
-    """Release failed admission and refund only a committed debit for this job."""
+                                 reason: str, idempotency_key: str = "",
+                                 charged: bool | None = None) -> None:
+    """Release failed admission and refund only a committed debit for this job.
+
+    ``charged=True`` (create/map failed after a successful charge) refunds
+    unconditionally; ``False`` skips. ``None`` (the charge itself raised)
+    probes: the local ledger first, then — when linked — the canonical
+    ledger by idempotency key. A charge that committed but whose response
+    was lost is still refunded; an unprovable charge is left for the
+    idempotent retry to heal (same key replays without charging), never
+    refunded blindly (that would mint free credits).
+    """
     _release_admission(job_id)
     try:
         cancel_job(job_id)
@@ -246,7 +256,13 @@ def _rollback_failed_submission(job_id: str, user_id: str | None,
                                             exc_info=True)
     if user_id:
         try:
-            if db.job_was_charged(user_id, job_id):
+            if charged is None:
+                should_refund = db.job_was_charged(user_id, job_id)
+                if not should_refund and idempotency_key:
+                    should_refund = _canonical_debit_committed(idempotency_key)
+            else:
+                should_refund = charged
+            if should_refund:
                 credits_mod.refund(user_id, credits_mod.COST_PER_FORGE,
                                    related_id=job_id, reason=reason)
                 if idempotency_key:
@@ -254,6 +270,25 @@ def _rollback_failed_submission(job_id: str, user_id: str | None,
         except Exception:
             logging.getLogger(__name__).warning("failed to refund rejected job %s", job_id,
                                                 exc_info=True)
+
+
+def _canonical_debit_committed(idempotency_key: str) -> bool:
+    """True when the canonical ledger holds a spend for this key.
+
+    Local-only machines answer False without touching the network. Any
+    probe failure answers False: the idempotent retry (same key replays
+    without charging) heals the user instead of a blind refund minting
+    free credits.
+    """
+    try:
+        import website_authority as _wa
+        if not _wa.is_linked():
+            return False
+        return _wa.was_charged(idempotency_key)
+    except Exception:
+        logging.getLogger(__name__).warning("canonical charge probe failed",
+                                            exc_info=True)
+        return False
 
 
 def create_job_idempotent(
@@ -324,7 +359,8 @@ def create_job_idempotent(
         except Exception:
             # A failed persist/thread start may occur after the debit commits.
             _rollback_failed_submission(job_id, user_id,
-                                        "Job creation failed — refund", idempotency_key)
+                                        "Job creation failed — refund", idempotency_key,
+                                        charged=True)
             raise
         if idempotency_key:
             try:
@@ -332,7 +368,8 @@ def create_job_idempotent(
                                         scope=scope, fingerprint=fingerprint)
             except Exception:
                 _rollback_failed_submission(job_id, user_id,
-                                            "Forge mapping failed — refund", idempotency_key)
+                                            "Forge mapping failed — refund", idempotency_key,
+                                            charged=True)
                 raise
         return job_id, True, remaining
 
@@ -813,7 +850,8 @@ def create_upload_job_idempotent(
                               source_language=source_language)
         except Exception:
             _rollback_failed_submission(job_id, user_id,
-                                        "Upload job creation failed — refund", idempotency_key)
+                                        "Upload job creation failed — refund", idempotency_key,
+                                        charged=True)
             raise
         if idempotency_key:
             try:
@@ -821,7 +859,8 @@ def create_upload_job_idempotent(
                                         scope=scope, fingerprint=fingerprint)
             except Exception:
                 _rollback_failed_submission(job_id, user_id,
-                                            "Upload mapping failed — refund", idempotency_key)
+                                            "Upload mapping failed — refund", idempotency_key,
+                                            charged=True)
                 raise
         return job_id, True, remaining
 

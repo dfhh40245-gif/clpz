@@ -44,9 +44,36 @@ def client(isolated_data, monkeypatch):
     return c
 
 
-def _web_ok(email="owner@example.com"):
+def _web_ok(email="owner@example.com", token="t" * 64):
     origin = handoff.site_origin()
-    return Mock(status_code=200, json=lambda: {"issuer": origin, "email": email})
+    return Mock(status_code=200,
+                json=lambda: {"issuer": origin, "email": email, "device_token": token})
+
+
+@pytest.fixture(autouse=True)
+def _fake_canonical(monkeypatch):
+    """Route website_authority HTTPS calls to an in-memory canonical store.
+
+    These tests cover handoff MECHANICS (mint/poll/session); the canonical
+    content contract (balances/identity end-to-end over sockets) lives in
+    test_canonical_authority.py against a real-HTTP stub.
+    """
+    import website_authority as _wa
+    state = {"balance": 1, "email": "owner@example.com", "name": "Owner"}
+
+    def fake_request(method, url, *, headers=None, json=None, params=None,
+                     timeout=None, allow_redirects=False):
+        if url.endswith("/api/desktop/account"):
+            return Mock(status_code=200, json=lambda: {
+                "issuer": "fake", "email": state["email"],
+                "display_name": state["name"], "credits": state["balance"],
+                "subscription": None, "entitlements": []})
+        if url.endswith("/api/desktop/device"):
+            return Mock(status_code=200, json=lambda: {"ok": True})
+        raise AssertionError(f"unexpected website call {method} {url}")
+
+    monkeypatch.setattr(_wa.requests, "request", fake_request)
+    return state
 
 
 # ── db pending-link semantics ──────────────────────────────────────────
@@ -83,14 +110,15 @@ def test_redeem_approved_returns_email(monkeypatch):
     monkeypatch.setenv("CLPZ_ACCOUNT_URL", "http://127.0.0.1:3000")
     calls = []
 
-    def fake_post(url, *, json, timeout, allow_redirects):
+    def     fake_post(url, *, json, timeout, allow_redirects):
         calls.append((url, json))
         origin = handoff.site_origin()
         return Mock(status_code=200,
-                    json=lambda: {"issuer": origin, "email": "Owner@Example.com"})
+                    json=lambda: {"issuer": origin, "email": "Owner@Example.com",
+                                  "device_token": "d" * 64})
 
     monkeypatch.setattr(handoff.requests, "post", fake_post)
-    assert handoff.redeem_with_website("st") == "owner@example.com"
+    assert handoff.redeem_with_website("st") == ("owner@example.com", "d" * 64)
     assert calls == [("http://127.0.0.1:3000/api/desktop-login/redeem",
                       {"state": "st"})]
 
@@ -115,10 +143,13 @@ def test_redeem_transport_failure_is_unavailable(monkeypatch):
 
 
 @pytest.mark.parametrize("body", [
-    {"issuer": "https://impostor.example", "email": "a@b.co"},
-    {"issuer": "http://127.0.0.1:3000"},  # no email
-    {"issuer": "http://127.0.0.1:3000", "email": "not-an-email"},
-    {"issuer": "http://127.0.0.1:3000", "email": "a" * 300 + "@x.co"},
+    {"issuer": "https://impostor.example", "email": "a@b.co", "device_token": "d" * 64},
+    {"issuer": "http://127.0.0.1:3000"},  # no email/token
+    {"issuer": "http://127.0.0.1:3000", "email": "not-an-email", "device_token": "d" * 64},
+    {"issuer": "http://127.0.0.1:3000", "email": "a@b.co", "device_token": "short"},
+    {"issuer": "http://127.0.0.1:3000", "email": "a@b.co"},  # no token
+    {"issuer": "http://127.0.0.1:3000", "device_token": "d" * 64},  # no email
+    {"issuer": "http://127.0.0.1:3000", "email": "a" * 300 + "@x.co", "device_token": "d" * 64},
     "not-a-dict",
 ])
 def test_redeem_malformed_answer_is_unavailable(monkeypatch, body):
@@ -161,7 +192,7 @@ def test_logged_out_mint_succeeds(client):
     assert len(body["state"]) >= 32 and body["expires_in"] > 0
 
 
-def test_poll_pending_then_ready_sets_session(client, monkeypatch):
+def test_poll_pending_then_ready_sets_session(client, monkeypatch, _fake_canonical):
     monkeypatch.setattr(handoff.requests, "post",
                         lambda *a, **k: Mock(status_code=401, json=lambda: {}))
     r = client.post("/api/auth/device-link")
@@ -170,6 +201,7 @@ def test_poll_pending_then_ready_sets_session(client, monkeypatch):
     assert r.status_code == 200 and r.json()["status"] == "pending"
     assert client.get("/api/auth/me").status_code == 401  # still logged out
 
+    _fake_canonical.update(email="newowner@example.com", name="New Owner", balance=1)
     monkeypatch.setattr(handoff.requests, "post",
                         lambda *a, **k: _web_ok("newowner@example.com"))
     r = client.post("/api/auth/device-link/poll", json={"state": state})
@@ -219,7 +251,8 @@ def test_poll_website_down_is_503_without_session(client, monkeypatch):
     assert db.peek_desktop_link(state) is True
 
 
-def test_h_logout_returns_to_logged_out(client, monkeypatch):
+def test_h_logout_returns_to_logged_out(client, monkeypatch, _fake_canonical):
+    _fake_canonical.update(email="leaver@example.com", name="Leaver", balance=1)
     monkeypatch.setattr(handoff.requests, "post",
                         lambda *a, **k: _web_ok("leaver@example.com"))
     state = client.post("/api/auth/device-link").json()["state"]
@@ -284,7 +317,8 @@ class _StubWebsite(BaseHTTPRequestHandler):
                 return self._send(401, {"error": "invalid"})
             row["used"] = True
             host = f"http://127.0.0.1:{self.server.server_port}"
-            return self._send(200, {"issuer": host, "email": row["email"]})
+            return self._send(200, {"issuer": host, "email": row["email"],
+                                   "device_token": "d" * 64})
         return self._send(404, {"error": "nope"})
 
 
@@ -320,7 +354,11 @@ def test_chain_website_claim_then_desktop_poll_over_http(client, stub_website):
     assert r.status_code == 200, r.text[:200]
     assert r.json()["status"] == "ready"
     assert r.cookies.get("clpz_session")
-    assert client.get("/api/auth/me").json()["user"]["email"] == "stubowner@example.com"
+    # The stub-approved email maps to the local session user…
+    assert r.json()["user"]["email"] == "stubowner@example.com"
+    # …and the session is live (identity content itself is proven
+    # canonically in test_canonical_authority.py).
+    assert client.get("/api/auth/me").status_code == 200
     # Burned server-side: a second poll is rejected even though the stub
     # would still answer (local row consumed).
     r = client.post("/api/auth/device-link/poll", json={"state": state})
@@ -350,18 +388,22 @@ def test_chain_replay_after_burn_rejected_by_website(client, stub_website):
     assert client.get("/api/auth/me").status_code == 401
 
 
-def test_repeated_handoffs_same_email_single_bonus(client, monkeypatch):
+def test_repeated_handoffs_same_email_single_bonus(client, monkeypatch, _fake_canonical):
     """Credit-authority pin: two independent approvals for the same website
     email map to ONE local user with exactly ONE signup bonus — repeated
-    Continue-in-browser flows can never farm credits."""
+    Continue-in-browser flows can never farm credits. (Canonical bonus-once
+    lives in Supabase trigger + test T6; this pins the local mapping.)"""
     import credits as _credits
+    _fake_canonical.update(email="farmer@example.com", name="Farmer", balance=1)
     monkeypatch.setattr(handoff.requests, "post",
                         lambda *a, **k: _web_ok("farmer@example.com"))
-    balances = []
+    balances, uids = [], []
     for _ in range(2):
         state = client.post("/api/auth/device-link").json()["state"]
         r = client.post("/api/auth/device-link/poll", json={"state": state})
         assert r.status_code == 200 and r.json()["status"] == "ready"
+        uids.append(r.json()["user"]["id"])
         balances.append(client.get("/api/credits/balance").json()["balance"])
         client.post("/api/auth/logout")
+    assert uids[0] == uids[1], "same website email must map to one local user"
     assert balances == [_credits.SIGNUP_BONUS, _credits.SIGNUP_BONUS], balances

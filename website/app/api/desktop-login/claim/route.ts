@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   const { data: { user }, error } = await client.auth.getUser();
   if (error || !user?.email) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const admin = createSupabaseAdmin();
-  const result = await approveDesktopLogin(admin, state, user.email);
+  const result = await approveDesktopLogin(admin, state, user.email, user.id);
   if (!result.ok) {
     const status = result.error === "Sign in required" ? 401 : 503;
     return NextResponse.json({ error: result.error }, { status });

@@ -23,8 +23,8 @@ import cloud_identity
 import email_service
 import languages
 import gumroad as gumroad_mod
-import dodo as dodo_mod
 import desktop_handoff as desktop_handoff_mod
+import website_authority as website_authority_mod
 from pipeline import captions as _captions, cutter as _cutter
 
 class _RateLimiter:
@@ -445,9 +445,26 @@ def logout(request: Request):
     token = request.cookies.get("clpz_session", "")
     if token:
         auth_mod.destroy_session(token)
+    # Best-effort device revocation (server call may fail offline); the
+    # local copy is always dropped so this machine stops acting linked.
+    try:
+        website_authority_mod.revoke_and_clear()
+    except Exception:
+        pass
     resp = JSONResponse({"message": "Logged out."})
     resp.delete_cookie("clpz_session")
     return resp
+
+
+def _authority_error(exc: Exception) -> HTTPException:
+    """Map canonical-authority failures to HTTP without leaking internals.
+
+    Identity failures (no link / rejected token) are 401s; outages are loud
+    503s. Callers add Conflict (409) and Insufficient (402/400) first.
+    """
+    if isinstance(exc, (website_authority_mod.NotLinked, website_authority_mod.Unauthorized)):
+        return HTTPException(401, str(exc))
+    return HTTPException(503, str(exc))
 
 
 @app.get("/api/auth/me")
@@ -455,7 +472,19 @@ def get_me(user_id: str = Depends(get_current_user)):
     user = auth_mod.get_user_by_id(user_id)
     if not user:
         raise HTTPException(404, "User not found.")
-    user["credits"] = credits_mod.get_balance(user_id)
+    # Canonical identity when linked (Supabase profile/name/balance win).
+    # A website outage here is a loud 503, never a silent stale read; the
+    # session itself stays valid and the next poll recovers.
+    try:
+        if website_authority_mod.is_linked():
+            profile = website_authority_mod.account()
+            user["email"] = profile["email"]
+            user["display_name"] = profile["display_name"]
+            user["credits"] = profile["credits"]
+        else:
+            user["credits"] = credits_mod.get_balance(user_id)
+    except website_authority_mod.AuthorityError as exc:
+        raise _authority_error(exc) from exc
     user["email_verified"] = auth_mod.is_email_verified(user_id)
     return {"user": user}
 
@@ -545,13 +574,17 @@ def poll_device_link(req: DeviceLinkPollRequest, request: Request):
     if not db.peek_desktop_link(req.state):
         raise HTTPException(401, "This sign-in link is invalid or has expired.")
     try:
-        email = desktop_handoff_mod.redeem_with_website(req.state)
+        email, device_token = desktop_handoff_mod.redeem_with_website(req.state)
     except desktop_handoff_mod.HandoffNotApproved:
         return {"status": "pending"}
     except desktop_handoff_mod.HandoffUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     if not db.consume_desktop_link(req.state):
         raise HTTPException(401, "This sign-in link is invalid or has expired.")
+    try:
+        website_authority_mod.store_token(device_token)
+    except website_authority_mod.AuthorityError as exc:
+        raise _authority_error(exc) from exc
     user = desktop_handoff_mod.find_or_create_local_user(email)
     try:
         credits_mod.ensure_signup_bonus(user["id"])
@@ -677,13 +710,19 @@ def reset_with_code(request: Request, req: ResetWithCodeRequest):
 
 @app.get("/api/credits/balance")
 def credit_balance(user_id: str = Depends(get_current_user)):
-    balance = credits_mod.get_balance(user_id)
+    try:
+        balance = credits_mod.get_balance(user_id)
+    except website_authority_mod.AuthorityError as exc:
+        raise _authority_error(exc) from exc
     return {"balance": balance, "cost_per_forge": credits_mod.COST_PER_FORGE}
 
 
 @app.get("/api/credits/transactions")
 def credit_transactions(user_id: str = Depends(get_current_user)):
-    txns = credits_mod.get_transactions(user_id)
+    try:
+        txns = credits_mod.get_transactions(user_id)
+    except website_authority_mod.AuthorityError as exc:
+        raise _authority_error(exc) from exc
     return {"transactions": txns}
 
 
@@ -712,53 +751,13 @@ async def gumroad_webhook(request: Request):
     return {"ok": True, **result}
 
 
-@app.post("/api/payments/dodo/webhook")
-async def dodo_webhook(request: Request):
-    """Receive Dodo Payments webhooks (Standard Webhooks verification).
-
-    Phase 6: fulfillment inbox only — checkout stays CLOSED (no session
-    creation endpoint until product terms + sandbox acceptance are done).
-    Security: webhook-id/timestamp/signature verified over the raw body;
-    bounded admission mirrors the Gumroad route.
-    """
-    raw = await request.body()
-    if len(raw) > jobs.WEBHOOK_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="Webhook payload too large")
-    wid = request.headers.get("webhook-id", "")
-    ts = request.headers.get("webhook-timestamp", "")
-    sig = request.headers.get("webhook-signature", "")
-    if not dodo_mod.verify_signature(raw, wid, ts, sig):
-        raise HTTPException(status_code=403, detail="Invalid webhook signature")
-    data = dodo_mod._parse_payload(raw)
-    if data is None:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload")
-    result = dodo_mod.process_webhook(data, event_uid=wid)
-    return {"ok": True, **result}
-
-
-class DodoCheckoutRequest(BaseModel):
-    product_id: str = Field(min_length=1, max_length=128)
-
-
-@app.post("/api/payments/dodo/checkout")
-def dodo_checkout(req: DodoCheckoutRequest, request: Request,
-                  user_id: str = Depends(get_current_user)):
-    """Create a hosted Dodo checkout session for an allowlisted product.
-
-    Authenticated callers only; the buyer is bound server-side from the
-    session (never from client metadata). Credits are granted ONLY by the
-    verified webhook — never the return URL. Unconfigured (no key/products)
-    or unknown products fail closed with 503.
-    """
-    user = auth_mod.get_user_by_id(user_id)
-    if not user:
-        raise HTTPException(401, "Please log in.")
-    try:
-        session = dodo_mod.create_checkout_session(
-            user_id, user["email"], req.product_id.strip())
-    except dodo_mod.CheckoutUnavailable as exc:
-        raise HTTPException(503, str(exc)) from exc
-    return {"ok": True, **session}
+# NOTE (canonical credits): Dodo is fulfilled by the WEBSITE inbox
+# (website/app/api/dodo/*) writing the canonical Supabase ledger. The local
+# backend keeps dodo.py's pure verify/normalize/fulfillment helpers (covered
+# by backend/tests/test_dodo.py) but exposes no Dodo HTTP surface: Dodo can
+# only reach the public website, never a localhost backend, and the local
+# keys were never configured. A local Dodo route would be dead surface and
+# a split-brain hazard.
 
 
 class JobRequest(BaseModel):
@@ -948,6 +947,12 @@ def create_job(req: JobRequest, request: Request):
     except jobs.QueueFullError as e:
         # Task 11: bounded admission — reject BEFORE any charge.
         raise HTTPException(503, str(e))
+    except website_authority_mod.Conflict as e:
+        raise HTTPException(409, str(e))
+    except website_authority_mod.AuthorityError as e:
+        # Canonical authority unreachable/unlinked: loud 503/401, never a
+        # silent local spend or a bare 500.
+        raise HTTPException(503, str(e)) from e
     if job_id is None:
         raise HTTPException(
             402,
@@ -1259,6 +1264,10 @@ async def upload_job(
             # The queue check happens only after the body can be proven to
             # match a retry, but still before charging or creating work.
             raise HTTPException(503, str(exc)) from exc
+        except website_authority_mod.Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except website_authority_mod.AuthorityError as exc:
+            raise _authority_error(exc) from exc
 
         if job_id is None:
             raise HTTPException(
@@ -1587,12 +1596,20 @@ def cancel_job(job_id: str, request: Request):
 
 # ── Admin endpoints ─────────────────────────────────────────────
 
+def _admin_credits_or_503(user_id: str) -> int:
+    """Balance enrichment that fails loudly (never silently stale)."""
+    try:
+        return credits_mod.get_balance(user_id)
+    except website_authority_mod.AuthorityError as exc:
+        raise _authority_error(exc) from exc
+
+
 @app.get("/api/admin/users")
 def admin_list_users(request: Request, admin_id: str = Depends(require_admin)):
     """List all users (admin only)."""
     users = db.get_all_users()
     for u in users:
-        u["credits"] = credits_mod.get_balance(u["id"])
+        u["credits"] = _admin_credits_or_503(u["id"])
     return {"users": users, "total": db.count_users()}
 
 
@@ -1626,7 +1643,12 @@ def admin_add_credits(
         raise HTTPException(400, "Amount must be positive.")
     if not auth_mod.get_user_by_id(user_id):
         raise HTTPException(404, "User not found.")
-    new_bal = credits_mod.add_credits(user_id, amount, "admin_grant", reason or "Admin credit grant")
+    try:
+        new_bal = credits_mod.add_credits(user_id, amount, "admin_grant", reason or "Admin credit grant")
+    except website_authority_mod.AuthorityError as exc:
+        # Canonical balances are granted by verified webhooks, never by the
+        # desktop process: adjust them in the Supabase dashboard.
+        raise HTTPException(503, str(exc)) from exc
     return {"user_id": user_id, "new_balance": new_bal}
 
 
@@ -1644,9 +1666,17 @@ def admin_remove_credits(
     if not auth_mod.get_user_by_id(user_id):
         raise HTTPException(404, "User not found.")
     # Use check_and_charge to safely deduct
-    ok, remaining = credits_mod.check_and_charge(user_id, amount)
+    try:
+        ok, remaining = credits_mod.check_and_charge(user_id, amount)
+    except website_authority_mod.Insufficient as exc:
+        raise HTTPException(400, f"Cannot remove {amount} credits. User has {exc.balance or 0}.") from exc
+    except website_authority_mod.AuthorityError as exc:
+        raise _authority_error(exc) from exc
     if not ok:
         raise HTTPException(400, f"Cannot remove {amount} credits. User has {remaining}.")
+    if website_authority_mod.is_linked():
+        # Canonical ledger already recorded the debit; no local log row.
+        return {"user_id": user_id, "new_balance": remaining}
     db.log_transaction(user_id, -amount, "admin_removal", reason or "Admin credit removal")
     return {"user_id": user_id, "new_balance": remaining}
 
@@ -1682,7 +1712,7 @@ def admin_search_users(
     ).fetchall()
     users = [dict(r) for r in rows]
     for u in users:
-        u["credits"] = credits_mod.get_balance(u["id"])
+        u["credits"] = _admin_credits_or_503(u["id"])
     return {"users": users}
 
 
