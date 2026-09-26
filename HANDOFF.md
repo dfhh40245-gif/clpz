@@ -1,4 +1,47 @@
-# CLPZ Session Handoff — 2026-09-26 (update 2)
+# CLPZ Session Handoff — 2026-09-26 (update 3: reference UI + public download)
+
+## Canonical desktop UI (definitive answer)
+The installed desktop window loads `/app?desktop=1`, which serves **`frontend/clpz.html`**
+(`DASHBOARD = FRONTEND_DIR / "clpz.html"` in backend/main.py, frozen_launcher.py line 241).
+The React SPA (`frontend-app`) is only reachable at `/new` (web), NOT the desktop UI.
+**All desktop UI work happens in `frontend/clpz.html`.**
+
+## Reference UI — DONE (commit e3623d7)
+clpz.html rebuilt to the amber/black reference (docs/ui-checks/reference-home.png):
+- tokens: bg #050505, cream #f5efe5, amber accent #e29742, static radial warm glow
+- floating rounded rail (Home/Projects/Caption styles/Settings) with tooltips,
+  amber circular active state; transparent overlay topbar with CLPZ wordmark +
+  round theme/profile controls
+- dashboard = reference hero (eyebrow / headline with amber "video." / subtitle /
+  FROM LONG FORM TO SHORT FORM / phone mock / TRANSCRIBE..EXPORT steps / import row
+  / BUILT FOR CREATORS footer); stats moved below the hero
+- Templates view = the 7 real caption presets (sets default caption style)
+- desktop mode no longer hides the credits badge; paywall -> toast in desktop
+- all JS node --check'd; nav/theme/templates verified in the live browser
+
+## Public download — FIXED & VERIFIED END-TO-END
+- Chain: website `/download` route -> redirect -> GitHub release
+  `dfhh40245-gif/clpz-downloads` tag `v1.0.0-studio` -> `CLPZ-Setup-Windows-x64.exe`.
+- OLD asset (2026-09-09, 279,333,253 bytes) was DELETED and replaced with the fresh
+  build (288,024,022 bytes, built 2026-09-26T02:22Z).
+- Stranger test PASSED: downloaded via the public `releases/latest` URL, sha256
+  matched the local installer byte-for-byte (c420875eaa584d95...), installed
+  silently, install dir contains ONLY: CLPZ.exe, bin/, clpz_server/, frontend/,
+  frontend-app-dist/, models/, unins/. No .git/tests/.md/.env/spec files.
+- Downloaded build serves the NEW UI (hero-title present), auth gate 401 works,
+  signup grants 1 credit, close kills all processes.
+
+## Releasing a new version (recipe)
+1. `python packaging/build_windows.py --skip-ui` (never --skip-models)
+2. rebuild React if frontend-app changed: `cd frontend-app && npm run build`
+3. `"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" packaging/clpz_installer.iss`
+4. upload `packaging/out/CLPZ-Setup-Windows-x64.exe` to the `clpz-downloads`
+   release (delete old asset first; API token via git credential-manager)
+5. verify: download from `https://github.com/dfhh40245-gif/clpz-downloads/releases/latest/download/CLPZ-Setup-Windows-x64.exe`, compare sha256 with `packaging/out/release-manifest.json`
+
+---
+
+# Prior state (updates 1-2)
 
 ## Latest session additions (packaging + credit model)
 
