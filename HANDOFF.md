@@ -56,6 +56,18 @@ tree (would regress "install must not expose the repo"). Git-recoverable at any 
 - `node --check` on the clpz.html inline script → OK. HTML parser → 0 duplicate IDs,
   sections balanced 7/7. Both legacy files confirmed unreferenced by `git grep` before `git rm`.
 
+**Update 5b — "did we edit a legacy file?" re-trace (this pass).** A concern was raised that
+`frontend/clpz.html` might be obsolete and the real UI is the React app. **Disproven against the
+runtime**: the desktop window loads `/app` → `backend/main.py:784` reads `DASHBOARD =
+FRONTEND_DIR/"clpz.html"` (`main.py:356`); React (`frontend-app`) is served ONLY at `/new`
+(`main.py:819`); packaging bundles `frontend/*.html` into the installed `frontend/` dir
+(`build_windows.py:137-150`). So the clpz.html edits above are against the **canonical**
+desktop UI and are KEPT (not reverted). Full trace + per-file roles recorded in
+"CANONICAL DESKTOP UI — runtime trace" below. Honest remaining UI gap: the idle desktop phone
+hero is still a CSS **silhouette** scene (`clpz.html:283-290, 555-557`) that swaps to a real
+clip only once one exists (`#phone-video`, `:559`); a real creator/person in the *empty/demo*
+state is still not implemented.
+
 ## THIS SESSION (commit 5d4f7a4) — user tested the installed app and rejected the UI
 User's directives (screenshot-vs-reference test): the reference image
 (docs/ui-checks/reference-home.png) is the source of truth; no controls over the
@@ -105,11 +117,44 @@ settings; Captions On/Off; responsive at 1366x768/1536x864/1920x1080. All done:
 - Full suite: 330 passed / 2 skipped / 9 deselected (backend only; UI verified
   in browser DOM). One-off edit scripts removed after applying.
 
-## Canonical desktop UI (definitive answer)
-The installed desktop window loads `/app?desktop=1`, which serves **`frontend/clpz.html`**
-(`DASHBOARD = FRONTEND_DIR / "clpz.html"` in backend/main.py, frozen_launcher.py line 241).
-The React SPA (`frontend-app`) is only reachable at `/new` (web), NOT the desktop UI.
-**All desktop UI work happens in `frontend/clpz.html`.**
+## CANONICAL DESKTOP UI — runtime trace (re-verified this session, do not re-litigate)
+
+Traced from the launcher through the live route to the packaged asset. This is the
+**product UI**: the installed app really renders `frontend/clpz.html`. It is **NOT
+legacy**. Every prior agent has correctly worked in it; update 4's features are all here.
+
+Exact production chain (file:line proof):
+1. Desktop window loads `/app?desktop=1` — frozen: `desktop/frozen_launcher.py:191` and
+   `:245`; dev: `desktop/app.py:25` (`url=server.url() + "/app?desktop=1"`).
+2. `GET /app` is served by `backend/main.py:777 dashboard()` → `return _with_capability(
+   DASHBOARD.read_text())` (`main.py:784`). No redirect; nothing swaps it for React.
+3. `DASHBOARD = FRONTEND_DIR / "clpz.html"` (`main.py:356`), and `FRONTEND_DIR` is the
+   packaged `<install>/frontend` when frozen (`main.py:353`).
+4. Packaging copies `frontend/*.html` (which includes `clpz.html`) into the installer's
+   `frontend/` dir — `packaging/build_windows.py:137-150` (allowlist `{*.html, config.js}`).
+5. The React app is a SEPARATE, secondary client: built from `frontend-app/`
+   (`cd frontend-app && npm run build` → `frontend-app/dist`), packaged as
+   `frontend-app-dist/`, and served by `backend/main.py:819-825 ONLY at `/new` and
+   `/new/{path}` (+ `/assets` mount). It is NOT the desktop window's target.
+
+Answers to the standard questions:
+- **Canonical desktop UI source dir:** `frontend/` (single file: `frontend/clpz.html`).
+- **Build command:** none for the desktop UI — it is hand-authored vanilla HTML/JS/CSS,
+  served directly; no bundler step. (`frontend-app`/React IS built via npm, but that is
+  the `/new` web client, not the desktop app.)
+- **Packaged output:** `frontend/*.html` → `<install>/frontend/`; React → `<install>/frontend-app-dist/`.
+- **Route served on launch:** `/app` (desktop) → `frontend/clpz.html`.
+- **Does `frontend/clpz.html` participate in production?** YES — it IS the desktop UI.
+- **Does `frontend/index.html` participate?** Only as the website/marketing LANDING
+  served at `/` (`main.py:354 LANDING`, `:767`), plus `auth.html` (`/auth.html`) and
+  `admin.html` (`/admin`) — none is the desktop workspace.
+- **To change the desktop UI you see, edit:** `frontend/clpz.html`.
+
+**⚠ DO NOT edit `frontend-app/` (React), `frontend/index.html`, `auth.html`, or
+`admin.html` for DESKTOP UI work** — those are the web/marketing/admin surfaces. Editing
+`clpz.html` is the ONLY correct move for the installed desktop window. Conversely, do NOT
+call `clpz.html` "legacy": the app loads it. (The dead *legacy* items were root
+`build_exe.py`/`clipforge.spec`, already `git rm`'d — different thing.)
 
 ## Reference UI — DONE (commit e3623d7)
 clpz.html rebuilt to the amber/black reference (docs/ui-checks/reference-home.png):
