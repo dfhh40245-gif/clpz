@@ -65,9 +65,25 @@ def _wait_ready(port: int, timeout: float = 60.0) -> bool:
 
 
 def _stop_process(proc) -> None:
-    """Terminate a child and its tree; escalate to kill. Never raises."""
+    """Terminate a child and its tree; escalate to kill. Never raises.
+
+    On Windows the tree kill goes through ``taskkill /T /F`` — terminate()
+    alone can leave the server alive when the close event races webview's
+    teardown (observed as an orphaned clpz_server.exe still listening after
+    the window was gone).
+    """
     if proc is None or proc.poll() is not None:
         return
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True, timeout=10,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            return
+        except Exception:
+            pass
     try:
         proc.terminate()
         proc.wait(timeout=5)

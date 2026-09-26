@@ -131,13 +131,13 @@ def test_watchdog_kills_failed_replacement(tmp_path):
     base = tmp_path
     closing = threading.Event()
     window = mock.Mock()
-    with mock.patch.object(frozen_launcher, "_spawn_server", return_value=replacement), \
-         mock.patch.object(frozen_launcher, "_wait_ready", return_value=False):
+    window = mock.Mock()
+    with mock.patch.object(frozen_launcher, "_spawn_server", return_value=replacement),          mock.patch.object(frozen_launcher, "_wait_ready", return_value=False),          mock.patch.object(frozen_launcher, "_stop_process") as stop:
         holder = [dead]
         frozen_launcher._run_watchdog(holder, window, base, 8765, {}, closing)
 
     assert not window.load_url.called
-    assert replacement.terminate.called or replacement.kill.called
+    assert stop.called, "failed replacement was not stopped"
     assert holder[0] is dead
 
 
@@ -209,7 +209,13 @@ def test_readiness_accepts_clpz_diagnostics_shape(monkeypatch):
 # ── Close tears down the current child ──────────────────────────────────
 
 
-def test_stop_process_is_safe_and_escalates():
+def test_stop_process_is_safe_and_escalates(monkeypatch):
+    # On Windows _stop_process prefers a taskkill tree kill; fake it so the
+    # escalate-to-kill fallback path is still exercised here.
+    monkeypatch.setattr(frozen_launcher.sys, "platform", "win32")
+    monkeypatch.setattr(
+        frozen_launcher.subprocess, "run",
+        mock.Mock(side_effect=OSError("no taskkill")))
     alive = SimpleNamespace(pid=3, poll=lambda: None,
                             terminate=mock.Mock(),
                             wait=mock.Mock(return_value=0),
