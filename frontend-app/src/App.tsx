@@ -6,9 +6,10 @@ import Auth from './pages/public/Auth';
 import Done from './pages/app/Done';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading, desktopMode } = useAuthStore();
+  const { user, loading } = useAuthStore();
   if (loading) return <div className="min-h-screen flex items-center justify-center text-gray-500">Loading…</div>;
-  if (!desktopMode && !user) return <Navigate to="/auth" replace />;
+  // Credit model: auth is required everywhere (desktop included).
+  if (!user) return <Navigate to="/auth" replace />;
   return <>{children}</>;
 }
 

@@ -102,7 +102,7 @@ VIDEO_LEVEL = os.getenv("VIDEO_LEVEL", "4.1")
 # Cost per clip-generation job (configurable, central)
 COST_PER_FORGE = int(os.getenv("COST_PER_FORGE", "1"))
 # Free credits granted on signup (once per account)
-SIGNUP_BONUS = int(os.getenv("SIGNUP_BONUS", "10"))
+SIGNUP_BONUS = int(os.getenv("SIGNUP_BONUS", "1"))
 
 # ---- Black bars + top text ----
 # Height of black bars on top/bottom (pixels). 0 = disabled.

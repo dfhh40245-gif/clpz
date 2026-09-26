@@ -27,11 +27,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setCredits: (credits) => set({ credits }),
 
   checkAuth: async () => {
-    const { desktopMode } = get();
-    if (desktopMode) {
-      set({ user: null, loading: false });
-      return;
-    }
+    // Credit model (login -> 1 free credit -> buy): auth is required in
+    // desktop mode too. `desktop` only affects chrome, never the gate.
     try {
       const r = await authApi.me();
       if (r?.user) {

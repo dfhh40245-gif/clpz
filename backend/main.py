@@ -815,12 +815,18 @@ def create_job(req: JobRequest, request: Request):
             "That doesn't look like a YouTube URL.",
         )
 
-    # Optional auth: associate job with user if logged in
+    # Auth is REQUIRED: the credit model is login -> free signup credit ->
+    # buy credits/subscribe. Anonymous forging is no longer accepted.
     user_id = None
     if req.auth_token:
         user_id = auth_mod.validate_session(req.auth_token)
     if not user_id:
         user_id = _get_session_user(request)
+    if not user_id:
+        raise HTTPException(
+            401,
+            "Sign in to create clips. Every new account starts with a free credit.",
+        )
 
     # Stable idempotency key: the frontend sends one per submission attempt.
     # When absent, a random key is generated (each such request is a NEW
@@ -1051,7 +1057,13 @@ async def upload_job(
             "max_clips must be between 1 and 10.",
         )
 
+    # Auth is REQUIRED (same credit model as URL forging).
     user_id = _get_session_user(request)
+    if not user_id:
+        raise HTTPException(
+            401,
+            "Sign in to create clips. Every new account starts with a free credit.",
+        )
 
     # R04: stage and validate every request before accepting an idempotency
     # replay.  Claiming the key first meant a changed second upload returned

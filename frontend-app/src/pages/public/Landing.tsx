@@ -7,15 +7,14 @@ import logoUrl from '../../assets/logo.png';
 const howItWorks = [
   { num: '01', title: 'Upload or paste a link', desc: 'Drop in a video file or paste a YouTube URL. CLPZ handles the rest.' },
   { num: '02', title: 'Find the moments', desc: 'CLPZ reads the whole video for parts that stand on their own.' },
-  { num: '03', title: 'Edit', desc: 'Trim, caption, reframe, and adjust — all in one editor.' },
+  { num: '03', title: 'Customize captions', desc: 'Pick a caption style, fix any misheard words, and preview it on the clip.' },
   { num: '04', title: 'Export', desc: 'Download a clip that\'s ready to post, sized right for the platform.' },
 ];
 
 const faq = [
-  { q: 'How does CLPZ work?', a: 'CLPZ watches your entire video using local AI, identifies the best standalone moments, then generates captioned 9:16 clips ready to post — all on your machine.' },
-  { q: 'Is my video uploaded to the cloud?', a: 'No. All processing happens locally on your computer. Your videos never leave your machine.' },
+  { q: 'How does CLPZ work?', a: 'CLPZ reads the whole video, finds the moments that stand on their own, and generates captioned 9:16 clips ready to post.' },
   { q: 'What video formats are supported?', a: 'MP4, MOV, MKV, WebM, and AVI. You can also paste a YouTube URL.' },
-  { q: 'How many free clips do I get?', a: 'Every new account starts with 10 free clips. No credit card required.' },
+  { q: 'How many free clips do I get?', a: 'Your first clip credit is free when you create an account. After that, buy credits or subscribe.' },
   { q: 'Does it work on Windows?', a: 'Yes. CLPZ runs on Windows. Mac and Linux are planned.' },
 ];
 
@@ -51,9 +50,9 @@ export default function Landing() {
       <section className="border-y border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-950 py-10">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-10 text-center">
           {[
-            { value: '100% Local', label: 'Processing' },
+            { value: 'Automatic', label: 'Captioning' },
             { value: '9:16', label: 'Auto-reframed' },
-            { value: 'On-device', label: 'Transcription' },
+            { value: 'One-click', label: 'Export' },
             { value: 'Word-level', label: 'Captions' },
           ].map((stat, i) => (
             <div key={stat.label} className="flex items-center gap-10">
@@ -123,7 +122,7 @@ export default function Landing() {
             Your next clip is one download away.
           </h2>
           <p className="mt-4 text-[17px] text-gray-400 dark:text-gray-500">
-            10 free clips. No card. No cloud. Just your computer.
+            Your first clip credit is free. No card needed.
           </p>
           <div className="mt-10">
             <button type="button" className="pearl-button" onClick={() => navigate('/auth?mode=signup')}>
@@ -144,7 +143,7 @@ export default function Landing() {
                 <img src={logoUrl} alt="CLPZ" className="h-5 w-auto" />
               </div>
               <p className="mt-4 text-[13px] leading-relaxed text-gray-400 dark:text-gray-500">
-                AI-powered clip generation that runs on your machine. No cloud. No subscription.
+                Find the clip inside the video. Transcribed, cut, reframed, and captioned — ready to post.
               </p>
             </div>
             <div>

@@ -541,6 +541,18 @@
 
     // ── Auth ──
     async function checkAuth(){
+      // Credit model (login -> 1 free credit -> buy): auth is required in
+      // desktop mode too. `desktop` only affects chrome (user-area visibility).
+      try{const r=await api('/api/auth/me');
+        if(r&&r.user){state.user=r.user;
+          try{const c=await api('/api/credits/balance');state.user.credits=c.balance;state.costPerForge=c.cost_per_forge;}catch(_){}
+          renderUserBadge();return;}
+      }catch(_){}
+      state.user=null;renderUserBadge();
+      if(!state._authShown){state._authShown=true;showAuthModal();}
+      return;
+    }
+    async function _checkAuthLegacy(){
       if(DESKTOP_MODE){state.user=null;renderUserBadge();return;}
       try{const r=await api('/api/auth/me');
         if(r&&r.user){state.user=r.user;
@@ -549,10 +561,10 @@
       }catch(_){}
       state.user=null;renderUserBadge();
     }
-    function renderUserBadge(){const a=$('#user-area');if(DESKTOP_MODE){a.innerHTML='';a.style.display='none';return;}if(state.user){const cr=state.user.credits??state.user.uses_remaining??0;a.innerHTML=`<span class="user-badge"><span class="credits">${cr} credit${cr===1?'':''}</span> ${esc(state.user.display_name||state.user.email)} <button class="quiet-btn" onclick="logoutUser()" style="font-size:10px;padding:2px 6px">Log out</button></span>`;}else{a.innerHTML=`<button class="quiet-btn" onclick="showAuthModal()" style="font-size:12px">Log in</button>`;}}
+    function renderUserBadge(){const a=$('#user-area');if(state.user){const cr=state.user.credits??state.user.uses_remaining??0;a.innerHTML=`<span class="user-badge"><span class="credits">${cr} credit${cr===1?'':''}</span> ${esc(state.user.display_name||state.user.email)} <button class="quiet-btn" onclick="logoutUser()" style="font-size:10px;padding:2px 6px">Log out</button></span>`;}else{a.innerHTML=`<button class="quiet-btn" onclick="showAuthModal()" style="font-size:12px">Log in</button>`;}}
     function showAuthModal(){state.authMode='signup';updateAuthUI();$('#auth-modal').classList.add('show');}
     function hideAuthModal(){$('#auth-modal').classList.remove('show');}
-    function updateAuthUI(){const l=state.authMode==='login';$('#auth-title').textContent=l?'Welcome back':'Create account';$('#auth-subtitle').textContent=l?'Log in to continue forging clips.':'Start forging clips from long videos.';$('#auth-submit').textContent=l?'Log in':'Create account';$('#auth-toggle').textContent=l?"Don't have an account? Sign up":'Already have an account? Log in';$('#auth-name-row').style.display=l?'none':'';$('#auth-error').classList.remove('show');}
+    function updateAuthUI(){const l=state.authMode==='login';$('#auth-title').textContent=l?'Welcome back':'Create account';$('#auth-subtitle').textContent=l?'Log in to continue forging clips.':'Create an account — your first clip credit is free.';$('#auth-submit').textContent=l?'Log in':'Create account';$('#auth-toggle').textContent=l?"Don't have an account? Sign up":'Already have an account? Log in';$('#auth-name-row').style.display=l?'none':'';$('#auth-error').classList.remove('show');}
     async function submitAuth(){
       const e=$('#auth-email').value.trim(),p=$('#auth-password').value,n=$('#auth-name').value.trim(),er=$('#auth-error');
       er.classList.remove('show');
@@ -634,8 +646,8 @@
     function newIdemKey(){return (crypto.randomUUID?crypto.randomUUID():('idem-'+Date.now()+'-'+Math.random().toString(36).slice(2)));}
     async function forgeUrl(){const url=$('#url').value.trim();clearError();if(!url)return showError('Paste a YouTube URL or choose a local video.');try{$('#forge-url').disabled=true;// Task 09: keep ONE stable key per logical submission (across retries of
       // the SAME request) until it resolves; a resolved request clears it.
-      if(!state.forgeKey)state.forgeKey=newIdemKey();const r=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,max_clips:5,idempotency_key:state.forgeKey})});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}finally{$('#forge-url').disabled=false;}}
-    async function forgeFile(){if(!state.file)return;clearError();try{$('#forge-file').disabled=true;$('#forge-file').textContent='Uploading…';state.job={id:null,stage:'queued',progress:0};$('#process-title').textContent='Uploading local video';$('#process-id').textContent='Sending source directly to CLPZ';showView('processing');const b=new FormData();b.append('file',state.file);b.append('max_clips','5');b.append('idempotency_key',state.forgeKey||(state.forgeKey=newIdemKey()));const r=await api('/api/jobs/upload',{method:'POST',body:b});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){showView('dashboard');if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}finally{$('#forge-file').disabled=false;$('#forge-file').textContent='Create clips';}}
+      if(!state.forgeKey)state.forgeKey=newIdemKey();const r=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,max_clips:5,idempotency_key:state.forgeKey})});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-url').disabled=false;}}
+    async function forgeFile(){if(!state.file)return;clearError();try{$('#forge-file').disabled=true;$('#forge-file').textContent='Uploading…';state.job={id:null,stage:'queued',progress:0};$('#process-title').textContent='Uploading local video';$('#process-id').textContent='Sending source directly to CLPZ';showView('processing');const b=new FormData();b.append('file',state.file);b.append('max_clips','5');b.append('idempotency_key',state.forgeKey||(state.forgeKey=newIdemKey()));const r=await api('/api/jobs/upload',{method:'POST',body:b});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){showView('dashboard');if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-file').disabled=false;$('#forge-file').textContent='Create clips';}}
     function setFile(f){if(!f)return;state.file=f;state.forgeKey=null;$('#file-name').textContent=f.name;$('#file-size').textContent=`${fileSize(f.size)} · video ready`;$('#selected-file').classList.add('show');$('#upload-box').style.display='none';clearError();}    // Task 09: a NEW file is a NEW logical submission → reset the key.
     function clearFile(){state.file=null;state.forgeKey=null;$('#file').value='';$('#selected-file').classList.remove('show');$('#upload-box').style.display='block';}
 
@@ -684,7 +696,7 @@
     $('#speed-slider').addEventListener('input',e=>{$('#speed-val').textContent=`${parseInt(e.target.value)/100}x`;});$('#speed-slider').addEventListener('change',()=>{pushEditHistory();state.editState.speed=parseInt($('#speed-slider').value)/100;});
     $$('[data-speed]').forEach(btn=>btn.addEventListener('click',()=>{pushEditHistory();state.editState.speed=parseInt(btn.dataset.speed)/100;$('#speed-slider').value=btn.dataset.speed;$('#speed-val').textContent=state.editState.speed+'x';}));
     $('#editor-undo').addEventListener('click',undoEdit);$('#editor-redo').addEventListener('click',redoEdit);$('#editor-export').addEventListener('click',exportEdit);
-    $('#auth-submit').addEventListener('click',submitAuth);$('#auth-toggle').addEventListener('click',()=>{state.authMode=state.authMode==='login'?'signup':'login';updateAuthUI();});$('#auth-skip').addEventListener('click',hideAuthModal);$('#auth-password').addEventListener('keydown',e=>{if(e.key==='Enter')submitAuth();});
+    $('#auth-submit').addEventListener('click',submitAuth);$('#auth-toggle').addEventListener('click',()=>{state.authMode=state.authMode==='login'?'signup':'login';updateAuthUI();});$('#auth-skip').addEventListener('click',()=>{state.authMode='login';updateAuthUI();});$('#auth-password').addEventListener('keydown',e=>{if(e.key==='Enter')submitAuth();});
     // Google OAuth — not yet available
     $('#auth-google').addEventListener('click',()=>{toast('Google login coming soon.');});
 

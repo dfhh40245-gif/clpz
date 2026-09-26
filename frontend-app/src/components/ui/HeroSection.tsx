@@ -32,7 +32,7 @@ export default function HeroSection({
         animate="visible"
       >
         <motion.p className="mb-5 text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500 dark:text-gray-300" variants={itemVariants}>
-          Local AI · No cloud processing
+          Desktop Video Studio
         </motion.p>
 
         <motion.h1
@@ -55,7 +55,7 @@ export default function HeroSection({
         </motion.div>
 
         <motion.p className="mt-5 text-xs text-gray-500 dark:text-gray-400" variants={itemVariants}>
-          10 free clips to start. No credit card.
+          Your first clip credit is free. No card needed.
         </motion.p>
       </motion.div>
     </section>
