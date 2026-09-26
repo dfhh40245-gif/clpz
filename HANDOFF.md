@@ -73,6 +73,18 @@ session — the "flow" could not complete on any path.
   claim panel (needs deploy from this repo), website login with owner
   credentials (cases B→C continuity), real Dodo sandbox.
 
+### 13.8 Rebuilt installer + INSTALLED verification of this fix
+Rebuilt after the fix (PyInstaller both exes — graph-verified
+`browser_api` in CLPZ.exe, `desktop_handoff` in clpz_server — + ISCC +
+`--finalize`): `packaging/out/CLPZ-Setup-Windows-x64.exe`, **287,879,114 B,
+sha256 `88f4cf0a…aef9518`**. Silent reinstall needs `-Wait` (bare invocation
+returns before setup finishes). Installed-build probe of the EXACT owner
+path: mint → **200** `{state, expires_in:600}` (was 401); unapproved poll →
+503 retryable (production site lacks the new redeem route until Vercel
+deploys — the desktop→local→website legs all execute); invalid → 401/422;
+served UI has openExternal + poll wiring, zero refresh-diagnostics, no
+client-minted state. CloseMainWindow → zero remaining processes.
+
 ### 13.4 FAILURE STATES (owner list) — where each is proven
 A browser opens: bridge unit tests + real `webbrowser.open` execution above.
 B logged-out website → login: LIVE production GET (above) + repo redirect
