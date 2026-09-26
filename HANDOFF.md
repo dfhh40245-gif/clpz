@@ -1,4 +1,49 @@
-# CLPZ Session Handoff — 2026-09-26
+# CLPZ Session Handoff — 2026-09-26 (update 2)
+
+## Latest session additions (packaging + credit model)
+
+### Clean Windows packaging — DONE & VERIFIED
+- Build: `python packaging/build_windows.py` (NEVER pass --skip-models: the ISS requires models/).
+- Installer: Inno Setup 6.7.3 installed via winget; build with
+  `"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" packaging/clpz_installer.iss`.
+- Install silently: `CLPZ-Setup-Windows-x64.exe /VERYSILENT /CURRENTUSER /FORCECLOSEAPPLICATIONS`.
+  If files are locked, kill CLPZ.exe first. Install dir: `%LOCALAPPDATA%\Programs\CLPZ`
+  (verified: only CLPZ.exe, bin/, clpz_server/, frontend/ (runtime files only),
+  frontend-app-dist/, models/, unins/ — NO .git/tests/docs/dev files).
+- Secret audit runs in the build (fails on .env*/keys); frontend/config.js ships placeholders
+  (Supabase anon config only, replaced at web build time).
+- deno.exe MUST ship: yt_dlp_ejs uses it for YouTube JS challenges (verified via yt-dlp --verbose).
+- deno/ffmpeg/ffprobe/yt-dlp are ~100MB each in bin/ — largest part of the 281MB installer.
+
+### Installed-build smoke test — PASSED (with fixes found)
+1. First launch failed: pywebview missing from venv -> launcher exe had no webview.
+   FIXED: `pip install pywebview` (requirements_desktop.txt already listed it).
+2. Orphaned clpz_server.exe after window close. FIXED in 5550e18:
+   _stop_process now uses taskkill /T /F. VERIFIED on the installed build:
+   CloseMainWindow -> all CLPZ processes gone, port 8765 released.
+3. Old installed files (e.g. frontend/DESIGN_SYSTEM.md) survive upgrades — Inno doesn't
+   delete files absent from the new package. If it matters, add [InstallDelete] entries.
+
+### Credit model — DONE (b9c06ba)
+- SIGNUP_BONUS=1. Login REQUIRED for /api/jobs and /api/jobs/upload (401 otherwise).
+- Desktop mode no longer bypasses auth (clpz.html checkAuth + React stores/App.tsx).
+- Cancel does NOT refund (user's choice); retry of failed/cancelled re-runs without charge.
+- Full suite: 330 passed, 2 skipped, 9 deselected.
+- React SPA: neutral buttons (no pearl/amber/heartbeat), auth gate enforced in desktop,
+  local-processing marketing removed.
+
+### Verified live on the installed build
+- signup -> credits:1 -> upload (credit consumed -> 0) -> pipeline ran (failed only because
+  the test video had no speech — expected; transcription guard works).
+- Anonymous forge -> 401 with free-credit message.
+
+### E2E remaining gap
+- Real-speech video E2E (language detection, captions, restyle, export) still needs a video
+  with actual speech. Lavfi-generated tones/silence don't exercise Whisper.
+
+---
+
+# Prior state (first session)
 
 ## Where we are
 
