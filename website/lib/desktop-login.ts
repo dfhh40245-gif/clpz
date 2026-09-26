@@ -16,7 +16,7 @@ export function validState(value: unknown): value is string {
 
 export type ApprovalDb = {
   from(table: string): {
-    upsert(row: Record<string, unknown>, opts?: { onConflict?: string }): Promise<{ error: unknown }>;
+    upsert(row: Record<string, unknown>, opts?: { onConflict?: string }): PromiseLike<{ error: unknown }>;
   };
 };
 

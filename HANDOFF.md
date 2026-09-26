@@ -1,6 +1,58 @@
-# CLPZ Session Handoff — 2026-09-26 (update 16: correction UX + protocol return + credit ruling)
+# CLPZ Session Handoff — 2026-09-26 (update 17: PRODUCTION DEPLOYED, one env gap left)
 
-## THIS SESSION (update 16) — owner product correction, no visual redesign
+## THIS SESSION (update 17) — website is live in production; auth blocked on Supabase env
+Vercel device-flow login completed by the owner mid-session; no architecture
+was redone.
+
+### 17.1 PRODUCTION DEPLOY: YES (existing `clpz` project, no new infra)
+- First attempt failed honestly (570 MB upload > 100 MB cap): root uploads
+  everything not ignored. Fixed `.vercelignore` (deploy-necessity only —
+  website build reads only `website/`; verified zero cross-tree imports).
+- Second attempt failed on a REAL type error local tsc missed
+  (`ApprovalDb` vs Postgrest builder) → fixed to `PromiseLike`, local
+  tsc + 6/6 contract tests green.
+- Third attempt: BUILD OK, READY, aliased to `https://clpzit.vercel.app`
+  (deployment dpl_ACoSNtzWLe3KGknydA3tDecrRrKn). Route table confirms
+  `/api/desktop-login/claim` + `/redeem` + `/account`.
+- Production copy check (`/`, `/apps`, `/login`, `/buy`): ZERO banned
+  strings (no manual-link/cloud/Android/locally wording).
+
+### 17.2 Root-caused: production Supabase admin is unconfigured
+Live: malformed redeem → 401 (validation live ✓); well-formed → 503; the
+PRE-EXISTING cloud redeem also 503s on garbage. `vercel env ls production`
+shows NO `SUPABASE_SERVICE_ROLE_KEY` (only anon key/site/download URLs), so
+`createSupabaseAdmin()` throws deployment-wide — predates my routes.
+Owner must: (1) Supabase dashboard → copy `service_role` key → Vercel
+project Settings → Environment Variables → add `SUPABASE_SERVICE_ROLE_KEY`
+(Production + Preview); (2) Supabase SQL editor → run
+`supabase/migrations/0003_cloud_device_identity.sql` (if cloud flow is
+wanted) + `0004_desktop_login_links.sql`; (3) redeploy (`npx vercel --prod`).
+Until then: installed mint 200 ✓, poll → retryable 503 (links unburned),
+invalid → 401 — every leg executes; approval itself is env-blocked.
+
+### 17.3 Auth cases: as far as physically possible without the env gap
+- A/B: full local chain + production routing proven (mint→URL→login
+  redirect with param preserved→claim/redeem routes live→poll legs).
+  Website login with real credentials + headed click remain owner-side.
+- C: invalid/expired/replay covered by committed tests + live malformed-401.
+- clpz://: registry + focus-exit re-verified (unchanged build still
+  installed). Credit ruling + Dodo status unchanged (creds rechecked:
+  all MISSING). Installer 93730929… NOT published (§8 gate holds).
+
+### 17.4 Tests: focused green (93), website 6/6 + tsc/eslint clean
+Full suite not re-run: zero backend product changes since the 498-run
+(only `.vercelignore`, one website type, tests). Next full run with the
+next backend change.
+
+### Roadmap / owner actions
+(1) Supabase service-role env + 0003/0004 SQL + redeploy; (2) Cases A/B/C
+with real credentials; (3) credit-authority pick (update 16 §16.5);
+(4) publish 93730929… after auth passes; (5) Dodo sandbox creds.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 16) — correction UX (see below)
 Working tree was clean at `18fa8d6`; no settled architecture re-litigated.
 
 ### 16.1 Vercel deploy: BLOCKED (verified, exact owner action)

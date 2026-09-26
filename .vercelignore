@@ -8,6 +8,25 @@
 #
 # Keep the upload minimal but functional: exclude the heavy media/tooling
 # trees and local-only folders, keep everything the build reads.
+# NOTE: the website build reads ONLY website/ (+ root vercel.json). The
+# 100 MB upload cap requires excluding every build-irrelevant tree.
+backend/
+desktop/
+.venv/
+packaging/
+models/
+qelvra-feature-complete-platform-implementation/
+frontend-app/
+test_media/
+phaseb/
+edit/
+CLPZ_/
+clpz manus version/
+.freebuff/
+.android-run-logs*/
+Codex Image*.png
+*.mp4
+*.mp3
 backend/bin/
 backend/test_data/
 data/
