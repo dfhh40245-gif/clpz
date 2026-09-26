@@ -37,8 +37,11 @@ pytestmark = pytest.mark.usefixtures("supervision_on")
 # enough that a *healthy* child can boot a Windows interpreter + import the
 # transcriber under the full suite's concurrent process churn, yet far shorter
 # than the hang child's sleep so force-kill still triggers well inside the join
-# window. 2s was tight enough to flake on the follow-up job under saturation.
-DEADLINE_SECONDS = 6.0
+# window. 2s and 6s both flaked on the follow-up job under full-suite
+# saturation on this 8 GB box (Windows spawn + numpy import of the healthy
+# child can exceed 10s when the machine is thrashing); 15s keeps the hang
+# child's kill point far inside the join window regardless.
+DEADLINE_SECONDS = 15.0
 # deadline + child interpreter startup + Windows teardown jitter.
 KILL_TOLERANCE_SECONDS = 15.0
 JOIN_TIMEOUT = DEADLINE_SECONDS + KILL_TOLERANCE_SECONDS + 20

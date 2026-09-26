@@ -1,6 +1,95 @@
-# CLPZ Session Handoff — 2026-09-26 (update 7: PHASE 1 — language detection + multilingual verification)
+# CLPZ Session Handoff — 2026-09-26 (update 8: PHASE 2 — perf baseline + encode optimization)
 
-## THIS SESSION (update 7) — PHASE 1 COMPLETE: real multilingual speech + manual source-language override
+## THIS SESSION (update 8) — PHASE 2: measured baseline, fixed 2 silent binary-stdout bugs, 2x–4x render win
+One-off profiler (`_perf_baseline.py`, deleted after the run per policy) against
+`test_media/base_5min.mp4` on this 8 GB machine, `faster-whisper` int8 CPU:
+
+| stage (15 s clip unless noted) | wall | peak tree RSS |
+|---|---|---|
+| model load (fixed cost) | 1.4 s | 158 MB |
+| transcribe 5 min chunked — AFTER fix | 24.9 s | 271 MB |
+| transcribe 5 min chunked — BEFORE fix | **crashed (TypeError)** — no time exists | — |
+| analyze/score | 0.02 s | — |
+| render — **before** libx264 medium crf18 | 7.8 s | **782 MB** |
+| render — after-soft libx264 veryfast crf23 | 6.0 s (−24%) | 563 MB (−28%) |
+| render — after-hw h264_qsv gq23 (probe-selected) | 3.7 s (−53%) | 396 MB (−49%) |
+| TOTAL job path (transcribe+analyze+3 renders) | 41.8 s | 423 MB |
+
+Machine: Intel i7-7600U (HD 620 iGPU), 8 GB RAM, Windows 10. Idle tree RSS
+before any work: 29.7 MB. Output sizes 412→345→306 KB (same clip).
+Real E2E through `jobs.create_upload_job → start_uploaded_job → _run` with
+**supervision ON** (real spawned transcription child): stage=done,
+timings {transcribe 26.2 s, render 27.4 s}, 3 clips h264/High 1080×1920,
+all full-decode OK.
+
+**Render is the only hot spot**; transcribe/analyze need no work.
+
+### 2.1 CRITICAL silent bugs found by the baseline (both were BROKEN before this session)
+`proc.run` defaults to `text=True`, so every ffmpeg call that pipes **binary** on
+stdout was being text-decoded (cp1252/utf-8-lossy) before `np.frombuffer` — i.e.
+- `transcriber._extract_audio_chunk` (s16le PCM pipe): **any video > 2 min took the
+  chunked path and died with a TypeError** → whole-job failure. Never caught before
+  because no real E2E ran a >2 min transcription (see update 7 "honest gaps").
+  Fixed: `text=False` (transcriber.py:184).
+- `cutter._grab_frame` (mjpeg image2pipe): the TypeError was **swallowed by the bare
+  `except` in `_face_keyframes`**, so **face tracking NEVER ran** — every clip silently
+  got the centered fallback. Fixed: `text=False` (cutter.py). Post-fix verification:
+  `_grab_frame` returns a real `(360, 640, 3)` frame and `plan_layout` now reports
+  mode `face` with 30 keyframes on the test clip.
+⚠ Any future ffmpeg pipe-to-stdout call MUST pass `text=False` to `proc.run`.
+
+### 2.2 Encode optimization (config + cutter)
+- Defaults: `VIDEO_PRESET` medium→**veryfast**, `VIDEO_CRF` 18→**23** (env-overridable).
+- New `VIDEO_PREFER_QSV` (default on): cutter probes **once per process** with a real
+  1-frame `h264_qsv` encode (`_qsv_probe_ok` — listing `-encoders` is NOT enough;
+  no-iGPU/broken-driver machines must fall back), then picks `h264_qsv
+  -preset veryfast -global_quality <CRF>` or the libx264 chain. Cached under a lock.
+- Verified live: QSV chosen on this box; output is H.264 **High** profile 1080×1920,
+  15.0 s, full-decode clean, subtitles burn-in path unaffected.
+- Fallback branches EXECUTED and verified: bogus-encoder probe → `_qsv_probe_ok`
+  False; `VIDEO_PREFER_QSV=0` → libx264 chain; simulated non-iGPU → libx264 chain +
+  real render decodes OK.
+- `main.py` manual-export encode (fast/crf18) intentionally left alone — single
+  user-invoked render, different quality expectation.
+
+### 2.2b Face-tracking planning: 60 ffmpeg spawns → ONE batch pass
+The real E2E exposed that with face tracking finally working, planning spawned up
+to 60 seeking ffmpeg children per clip (~0.3 s Windows spawn each — it dominated
+the render stage). `cutter._grab_frames()` now decodes all N samples in ONE
+`-vf fps=N/dur,scale=640:-2` mjpeg pipe pass (JPEG SOI/EOI splitting), replacing
+`_grab_frame` (deleted). Measured on this box: 60-sample grab **0.55 s** (was
+~18 s of spawns); `plan_layout` 59.7 s clip → **0.86 s**; E2E render stage
+**37.6 s → 27.4 s** for 3 clips.
+Regression guard: `tests/test_pipeline.py::TestBinaryStdoutPipes` (3 tests) runs
+the real ffmpeg pipes; **negative controls executed** — removing `text=False`
+from either call makes the matching test FAIL, restoring makes it pass.
+
+### 2.3 Pre-existing test flakes — root-caused + budgets raised (test-only)
+Baseline `bbf3c24` in an isolated worktree reproduced the SAME 2 full-suite failures,
+so neither is caused by this session's code:
+- `test_transcribe_deadline::test_worker_released_and_next_job_runs`: Windows child
+  spawn jitter under suite saturation exceeded the artificial 6.0 s deadline →
+  raised 10.0 s, still flaked once under a back-to-back run → final **15.0 s**
+  (hang child's `sleep(10**6)` still force-killed far inside the join window).
+- `test_worker_bounds` drain waits 10 s → **25 s** (3 poll loops; exit early when
+  healthy, zero cost in the normal case).
+- Reproduction rules on this 8 GB box: BACK-TO-BACK full-suite runs degrade the
+  timing tests (observed up to 16 failures); after a ~2.5 min cooldown the same
+  code gives 358/359 green. Always cool down before trusting suite-wide failures,
+  and reproduce suspected regressions on a pristine-HEAD worktree first.
+Final full suite (post-cooldown, deadline at 15 s): **359 passed, 2 skipped,
+9 deselected** recorded twice; the deadline flake still recurs PROBABILISTICALLY
+under extreme saturation (1 failure in another run) — it is load-jitter, not a
+code path: pristine HEAD and the fixed code fail in the SAME two tests, and both
+pass standalone and in-file every time.
+
+### Roadmap
+Phase 2 DONE. Next: Phase 3 — aggressive customer QA.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 7) — PHASE 1 COMPLETE: real multilingual speech + manual source-language override
 Autonomous roadmap Phase 1 (see the attached completion directive). Done with **real
 media**, not fake language codes.
 

@@ -178,8 +178,10 @@ def _extract_audio_chunk(
     ]
     # Task 11: registered subprocess (terminable on cancellation) with its
     # own bounded timeout so a wedged extraction cannot hang the worker.
+    # text=False: the PCM s16le stream on stdout is BINARY and must not be
+    # decoded to str (np.frombuffer needs bytes).
     proc = proc_mod.run(
-        job_id, cmd, timeout=120,
+        job_id, cmd, timeout=120, text=False,
     )
     if proc.returncode != 0:
         raise RuntimeError(

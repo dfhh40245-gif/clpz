@@ -102,7 +102,9 @@ def test_queue_full_refuses_before_charge(isolated_data, monkeypatch):
         blocked_workers.release()
         blocked_workers.release()
 
-    deadline = time.time() + 10
+    # 25s, not 10s: under full-suite process churn a stubbed worker can
+    # legitimately need >10s to start+drain on Windows. Poll loops exit early.
+    deadline = time.time() + 25
     while time.time() < deadline and jobs.queue_depth():
         time.sleep(0.05)
     assert jobs.queue_depth() == 0
@@ -307,7 +309,8 @@ def test_admission_release_frees_depth_after_worker_starts(isolated_data, monkey
         url, 2, "", user_id=uid, idempotency_key="ar-key")
     assert is_new
 
-    deadline = time.time() + 10
+    # 25s: see note in test_queue_full_refuses_before_charge (suite churn).
+    deadline = time.time() + 25
     while time.time() < deadline and jobs.queue_depth() != 0:
         time.sleep(0.05)
     assert jobs.queue_depth() == 0, "admission reservation leaked"
@@ -433,7 +436,8 @@ def test_cancelled_job_records_reason(isolated_data, monkeypatch):
         "https://www.youtube.com/watch?v=cx11", 2, "",
         user_id=uid, idempotency_key="cx-key")
     # Wait until the worker has actually started (reservation retired).
-    deadline = time.time() + 10
+    # 25s: see note in test_queue_full_refuses_before_charge (suite churn).
+    deadline = time.time() + 25
     while time.time() < deadline and jobs.queue_depth() != 0:
         time.sleep(0.05)
     assert jobs.cancel_job(jid) is True

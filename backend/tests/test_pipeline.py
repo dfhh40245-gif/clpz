@@ -73,6 +73,67 @@ class TestVideoValidation:
             test_file.unlink(missing_ok=True)
 
 
+def _ffmpeg_bin(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    bin_dir = Path(__file__).resolve().parent.parent / "bin"
+    cand = bin_dir / (f"{name}.exe" if os.name == "nt" else name)
+    if cand.exists():
+        return str(cand)
+    pytest.skip(f"{name} not available")
+
+
+class TestBinaryStdoutPipes:
+    """Regression: proc.run defaults to text=True; every ffmpeg call that
+    pipes BINARY on stdout must pass text=False.  A text-decoded pipe once
+    raised TypeError inside _extract_audio_chunk (killing every >2-min
+    transcription) and inside _grab_frames (swallowed by the bare except in
+    _face_keyframes, silently disabling face tracking)."""
+
+    def _make_clip(self, tmp_path, with_audio=True):
+        out = tmp_path / "clip.mp4"
+        cmd = [_ffmpeg_bin("ffmpeg"), "-y", "-f", "lavfi",
+               "-i", "color=c=blue:s=1280x720:d=4:r=10"]
+        if with_audio:
+            cmd += ["-f", "lavfi", "-i", "sine=frequency=300:duration=4"]
+        cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28"]
+        if with_audio:
+            cmd += ["-c:a", "aac"]
+        cmd += ["-shortest", str(out)]
+        subprocess.run(cmd, capture_output=True, check=True, timeout=30)
+        return str(out)
+
+    def test_extract_audio_chunk_returns_float32_pcm(self, tmp_path):
+        from pipeline import transcriber
+        src = self._make_clip(tmp_path, with_audio=True)
+        audio = transcriber._extract_audio_chunk(src, 0.0, 3.0)
+        assert audio.dtype.name == "float32"
+        # 3s at 16 kHz, ±10% for container duration rounding
+        assert 3 * 16000 * 0.9 <= len(audio) <= 3 * 16000 * 1.1
+
+    def test_grab_frames_batch_decodes_every_sample(self, tmp_path):
+        from pipeline import cutter
+        src = self._make_clip(tmp_path, with_audio=False)
+        samples = cutter._grab_frames(src, 0.0, 4.0, 8)
+        assert len(samples) == 8
+        frames = [f for _, f in samples]
+        assert all(isinstance(fr, __import__("numpy").ndarray) for fr in frames), \
+            "some samples lost — binary pipe likely text-decoded again"
+        h, w = frames[0].shape[:2]
+        assert w == 640 and h > 0  # scaled for Haar detection
+
+    def test_face_keyframes_survive_real_sampling(self, tmp_path):
+        """_face_keyframes must return a usable plan even for a faceless
+        synthetic clip, and must NOT mask a broken binary pipe: with the
+        text=True regression its try/except would still 'succeed' with the
+        fallback, so the decode assertions above are the real guard."""
+        from pipeline import cutter
+        src = self._make_clip(tmp_path, with_audio=False)
+        keyframes, _boxes = cutter._face_keyframes(src, 0.0, 4.0)
+        assert keyframes and all(0.0 <= t for t, _x in keyframes)
+
+
 class TestDatabaseOperations:
     def test_user_crud(self):
         import database as db

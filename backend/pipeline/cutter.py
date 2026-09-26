@@ -15,6 +15,7 @@ import json
 import platform
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import config
@@ -35,6 +36,51 @@ def _find_bin(name: str) -> str:
     raise FileNotFoundError(
         f"{name} not found. Install it or place it in {bin_dir}"
     )
+
+
+_encoder_args: list[str] | None = None
+_encoder_lock = threading.Lock()
+
+
+def _qsv_probe_ok(job_id: str = "") -> bool:
+    """True when ffmpeg can actually ENCODE one frame with h264_qsv.
+
+    Checking ``-encoders`` is not enough: the codec may be listed while the
+    encoder still fails at init (no iGPU, broken/absent driver).
+    """
+    try:
+        proc = proc_mod.run(
+            job_id,
+            [
+                _find_bin("ffmpeg"), "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=black:s=256x256:r=10:d=0.1",
+                "-frames:v", "1", "-c:v", "h264_qsv", "-f", "null", "-",
+            ],
+            timeout=20,
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def _video_encoder_args(job_id: str = "") -> list[str]:
+    """Video encode args, decided once per process (probe cost paid once)."""
+    global _encoder_args
+    with _encoder_lock:
+        if _encoder_args is None:
+            if config.VIDEO_PREFER_QSV and _qsv_probe_ok(job_id):
+                _encoder_args = [
+                    "-c:v", "h264_qsv", "-preset", "veryfast",
+                    "-global_quality", config.VIDEO_CRF,
+                ]
+            else:
+                _encoder_args = [
+                    "-c:v", "libx264", "-preset", config.VIDEO_PRESET,
+                    "-crf", config.VIDEO_CRF,
+                    "-profile:v", config.VIDEO_PROFILE,
+                    "-level:v", config.VIDEO_LEVEL,
+                ]
+        return _encoder_args
 
 
 class RenderError(RuntimeError):
@@ -64,23 +110,55 @@ def _probe_dimensions(video_path: str, job_id: str = "") -> tuple[int, int]:
     return w, h
 
 
-def _grab_frame(video_path: str, t: float, job_id: str = ""):
-    """Decode one frame at time t using ffmpeg."""
+def _grab_frames(
+    video_path: str, start: float, end: float, n: int, job_id: str = ""
+) -> list[tuple[float, "object | None"]]:
+    """Decode n evenly spaced frames over [start, end) in ONE ffmpeg pass.
+
+    The previous design spawned one seeking ffmpeg per sample (up to 60
+    children per clip) and each Windows process costs ~0.3 s of pure
+    spawn/teardown — face-tracking planning dominated render time.
+    One decode pass with an fps filter is a single child.
+
+    Returns [(clip_local_time, BGR frame or None), ...].
+    text=False: the mjpeg stream on stdout is BINARY — a text-decoded pipe
+    breaks np.frombuffer, and the bare except in _face_keyframes would
+    swallow that TypeError and silently disable face tracking.
+    """
     import cv2
     import numpy as np
 
+    duration = max(end - start, 0.001)
     proc = proc_mod.run(
         job_id,
         [
-            _find_bin("ffmpeg"), "-v", "error", "-ss", f"{t:.2f}", "-i", video_path,
-            "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-",
+            _find_bin("ffmpeg"), "-v", "error",
+            "-ss", f"{start:.2f}", "-t", f"{duration:.2f}", "-i", video_path,
+            "-vf", f"fps={n / duration:.6f},scale=640:-2",
+            "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-",
         ],
-        timeout=60,
+        timeout=180, text=False,
     )
-    if proc.returncode != 0 or not proc.stdout:
-        return None
-    buf = np.frombuffer(proc.stdout, dtype=np.uint8)
-    return cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    frames: list = []
+    if proc.returncode == 0 and proc.stdout:
+        data = proc.stdout
+        pos = 0
+        while True:
+            soi = data.find(b"\xff\xd8", pos)
+            if soi < 0:
+                break
+            eoi = data.find(b"\xff\xd9", soi)
+            if eoi < 0:
+                break
+            buf = np.frombuffer(data[soi:eoi + 2], dtype=np.uint8)
+            frames.append(cv2.imdecode(buf, cv2.IMREAD_COLOR))
+            pos = eoi + 2
+
+    out = []
+    for i in range(n):
+        t = min(duration * (i + 0.5) / n, duration)
+        out.append((t, frames[i] if i < len(frames) else None))
+    return out
 
 
 def _face_keyframes(video_path: str, start: float, end: float, job_id: str = "") -> tuple[list[tuple[float, float]], list[tuple[float, float, float, float]]]:
@@ -119,10 +197,9 @@ def _speaker_aware_tracking(video_path: str, start: float, end: float, job_id: s
     cascade = cv2.CascadeClassifier(
         cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
     )
-    for i in range(n_samples):
-        t = start + duration * (i + 0.5) / n_samples
-        local_t = t - start
-        frame = _grab_frame(video_path, t, job_id=job_id)
+    for local_t, frame in _grab_frames(
+        video_path, start, end, n_samples, job_id=job_id
+    ):
         if frame is None:
             frames_data.append((local_t, []))
             continue
@@ -551,8 +628,7 @@ def render_clip(
             "-i", source,
             "-filter_complex", fc, "-map", "[vout]", "-map", "0:a?",
             *_audio_args(),
-            "-c:v", "libx264", "-preset", config.VIDEO_PRESET, "-crf", config.VIDEO_CRF,
-            "-profile:v", config.VIDEO_PROFILE, "-level:v", config.VIDEO_LEVEL,
+            *_video_encoder_args(job_id),
             "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart",
             str(out_path),
@@ -596,8 +672,7 @@ def render_clip(
             "-i", source,
             "-vf", vf,
             *_audio_args(),
-            "-c:v", "libx264", "-preset", config.VIDEO_PRESET, "-crf", config.VIDEO_CRF,
-            "-profile:v", config.VIDEO_PROFILE, "-level:v", config.VIDEO_LEVEL,
+            *_video_encoder_args(job_id),
             "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart",
             str(out_path),

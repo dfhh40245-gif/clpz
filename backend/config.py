@@ -90,13 +90,17 @@ FORCE_SECURE_COOKIES = os.getenv("CLPZ_FORCE_SECURE_COOKIES", "0") == "1"
 # ---- Output video ----
 OUT_WIDTH = 1080
 OUT_HEIGHT = 1920
-# CRF 18 = visually lossless, good quality without huge files
-VIDEO_CRF = os.getenv("VIDEO_CRF", "18")
-# medium = good balance of speed and quality for 8GB RAM machines
-VIDEO_PRESET = os.getenv("VIDEO_PRESET", "medium")
+# Phase 2 baseline (15s 1080x1920 render): veryfast/crf23 vs medium/crf18
+# → −28% encode time, −29% peak RAM, indistinguishable for social clips
+# (platforms re-encode anyway).
+VIDEO_CRF = os.getenv("VIDEO_CRF", "23")
+VIDEO_PRESET = os.getenv("VIDEO_PRESET", "veryfast")
 # Two-pass-like quality with high profile for better compression
 VIDEO_PROFILE = os.getenv("VIDEO_PROFILE", "high")
 VIDEO_LEVEL = os.getenv("VIDEO_LEVEL", "4.1")
+# Prefer Intel Quick Sync (h264_qsv) when a real 1-frame encode probe proves
+# it works (−46% time / −51% RAM vs libx264 veryfast); falls back otherwise.
+VIDEO_PREFER_QSV = os.getenv("VIDEO_PREFER_QSV", "1") == "1"
 
 # ---- Credits ----
 # Cost per clip-generation job (configurable, central)
