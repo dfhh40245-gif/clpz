@@ -15,7 +15,7 @@ class TestSignup:
         assert r.status_code == 200
         data = r.json()
         assert "user" in data
-        assert data["credits"] == 10
+        assert data["credits"] == 1
         assert data["email_verified"] is False
 
     def test_duplicate_email_rejected(self, clean_server):

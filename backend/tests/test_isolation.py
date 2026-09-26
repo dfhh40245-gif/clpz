@@ -5,7 +5,7 @@ or account.  Covers:
 
 - per-job access (status / stream / ass / cancel / save) — 404 for others
 - GET /api/jobs listing scope (owned jobs never leak across accounts)
-- anonymous desktop jobs staying visible without login (private mode)
+- anonymous forging rejected without login (credit model: sign in first)
 - credits: balance/transactions scoped to caller, admin-only mutation
 """
 import uuid
@@ -76,17 +76,23 @@ class TestJobIsolation:
         assert job_a not in ids_b
         assert job_b not in ids_a
 
-    def test_anonymous_jobs_stay_visible_without_login(self, clean_server):
+    def test_anonymous_forging_requires_login(self, clean_server):
         base = clean_server.base_url
-        # Desktop/private mode: anonymous job creation + listing without auth.
+        # Credit model: forging requires an account (free credit at signup).
         anon = requests.Session()
-        job_id = _create_job(anon, base, "anon")
-        assert job_id in {j["id"] for j in requests.get(f"{base}/api/jobs").json()["projects"]}
-        # Still visible to a signed-in user (shared local jobs).
+        r = anon.post(
+            f"{base}/api/jobs",
+            json={
+                "url": "https://youtube.com/watch?v=iso_anon",
+                "max_clips": 1,
+                "idempotency_key": f"iso_anon_{uuid.uuid4().hex[:8]}",
+            },
+        )
+        assert r.status_code == 401, r.text
+        # A signed-in user CAN create the job and sees it in the listing.
         u = _signup(base, _email("viewer"))
+        job_id = _create_job(u, base, "authed")
         assert job_id in {j["id"] for j in u.get(f"{base}/api/jobs").json()["projects"]}
-        # And the anonymous owner can still read it by id.
-        assert anon.get(f"{base}/api/jobs/{job_id}").status_code == 200
 
 
 class TestCreditIsolation:
@@ -98,7 +104,7 @@ class TestCreditIsolation:
         victim_id = victim.get(f"{base}/api/auth/me").json()["user"]["id"]
 
         v_balance = victim.get(f"{base}/api/credits/balance").json()["balance"]
-        assert v_balance == 10
+        assert v_balance == 1
 
         # A normal user cannot grant credits to themselves (admin bypass).
         r = attacker.post(
@@ -125,7 +131,7 @@ class TestCreditIsolation:
             assert attacker.get(f"{base}{path}").status_code == 403, path
 
         # The attacker's balance was never increased.
-        assert attacker.get(f"{base}/api/credits/balance").json()["balance"] == 10
+        assert attacker.get(f"{base}/api/credits/balance").json()["balance"] == 1
         # The victim's balance is untouched by the attacker's attempts.
         assert victim.get(f"{base}/api/credits/balance").json()["balance"] == v_balance
 

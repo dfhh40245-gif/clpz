@@ -55,7 +55,7 @@ class TestSignupBonus:
     def test_new_user_gets_bonus(self, clean_server):
         r = requests.post(f"{clean_server.base_url}/api/auth/signup",
                           json={"email": _email("bonus"), "password": "pass123456"})
-        assert r.json()["credits"] == 10
+        assert r.json()["credits"] == 1
 
     def test_bonus_is_idempotent(self, clean_server):
         s = requests.Session()
@@ -66,7 +66,7 @@ class TestSignupBonus:
                      json={"email": email, "password": "pass123456"})
         r2 = s.post(f"{clean_server.base_url}/api/auth/login",
                      json={"email": email, "password": "pass123456"})
-        assert r1.json()["credits"] == r2.json()["credits"] == 10
+        assert r1.json()["credits"] == r2.json()["credits"] == 1
 
 
 class TestCreditBalance:
@@ -76,7 +76,7 @@ class TestCreditBalance:
                json={"email": _email("bal"), "password": "pass123456"})
         r = s.get(f"{clean_server.base_url}/api/credits/balance")
         assert r.status_code == 200
-        assert r.json()["balance"] == 10
+        assert r.json()["balance"] == 1
 
     def test_unauthenticated_returns_401(self, clean_server):
         r = requests.get(f"{clean_server.base_url}/api/credits/balance")
@@ -97,7 +97,7 @@ class TestCreditDeduction:
                              "idempotency_key": f"ded_{uuid.uuid4().hex[:8]}"})
             assert r.status_code == 200
             r = s.get(f"{gated_server.base_url}/api/credits/balance")
-            assert r.json()["balance"] == 9
+            assert r.json()["balance"] == 0
         finally:
             gated_server.clean_db()
 
@@ -112,12 +112,11 @@ class TestCreditDeduction:
             s.post(f"{gated_server.base_url}/api/auth/signup",
                    json={"email": email, "password": "pass123456"})
             r = s.get(f"{gated_server.base_url}/api/credits/balance")
-            assert r.json()["balance"] == 10, "expected known starting balance"
-            for i in range(10):
-                resp = s.post(f"{gated_server.base_url}/api/jobs",
-                              json={"url": f"https://youtube.com/watch?v=v{i}", "max_clips": 1,
-                                    "idempotency_key": f"poor_{i}_{uuid.uuid4().hex[:4]}"})
-                assert resp.status_code == 200, f"charge {i + 1} failed: {resp.status_code}"
+            assert r.json()["balance"] == 1, "expected known starting balance"
+            resp = s.post(f"{gated_server.base_url}/api/jobs",
+                          json={"url": "https://youtube.com/watch?v=v0", "max_clips": 1,
+                                "idempotency_key": f"poor_0_{uuid.uuid4().hex[:4]}"})
+            assert resp.status_code == 200, f"free-credit charge failed: {resp.status_code}"
             r = s.post(f"{gated_server.base_url}/api/jobs",
                        json={"url": "https://youtube.com/watch?v=over", "max_clips": 1,
                              "idempotency_key": f"poor_over_{uuid.uuid4().hex[:4]}"})
@@ -142,7 +141,7 @@ class TestIdempotency:
         assert r1.status_code == 200
         assert r2.status_code == 200
         r = s.get(f"{clean_server.base_url}/api/credits/balance")
-        assert r.json()["balance"] == 9
+        assert r.json()["balance"] == 0
 
 
 class TestConcurrentDeduction:
@@ -170,10 +169,10 @@ class TestConcurrentDeduction:
                 t.join()
 
             bal = s.get(f"{gated_server.base_url}/api/credits/balance").json()["balance"]
-            assert 0 <= bal <= 10
-            # Exactly 5 of 10 credits were consumed by the 5 accepted jobs.
-            assert bal == 5, f"expected balance 5 after 5 accepted charges, got {bal}"
-            assert results.count(200) == 5, f"expected 5 accepted jobs, got {results}"
+            assert 0 <= bal <= 1
+            # Exactly the single free credit was consumed.
+            assert bal == 0, f"expected balance 0 after the accepted charge, got {bal}"
+            assert results.count(200) == 1, f"expected exactly 1 accepted job, got {results}"
         finally:
             gated_server.clean_db()
 

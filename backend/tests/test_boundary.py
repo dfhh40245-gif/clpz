@@ -246,9 +246,14 @@ class TestProductionServerBoundary:
     def test_cross_origin_cancel_rejected_end_to_end(self, prod_server):
         port, token = prod_server
         base = f"http://127.0.0.1:{port}"
-        r = requests.post(
+        s = requests.Session()
+        s.post(f"{base}/api/auth/signup",
+               json={"email": f"bnd_{uuid.uuid4().hex[:8]}@test.com",
+                     "password": "pass123456"}, timeout=10)
+        r = s.post(
             f"{base}/api/jobs",
-            json={"url": "https://www.youtube.com/watch?v=boundarytest2"},
+            json={"url": "https://www.youtube.com/watch?v=boundarytest2",
+                  "idempotency_key": f"bnd_{uuid.uuid4().hex[:8]}"},
             headers={"X-CLPZ-Capability": token})
         assert r.status_code == 200, r.text
         jid = r.json().get("job_id")

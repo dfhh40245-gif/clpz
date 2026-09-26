@@ -150,23 +150,27 @@ def test_http_queue_saturation_and_cancel(monkeypatch):
                 "idempotency_key": f"r01-{index}",
             }, timeout=10)
 
-        first, second = submit(1), submit(2)
-        assert first.status_code == second.status_code == 200
-        assert submit(3).status_code == 503
+        first = submit(1)
+        assert first.status_code == 200, first.text
+        # With a single free credit, the second NEW job is rejected 402
+        # before queue admission is even attempted.
+        assert submit(2).status_code == 402
+        # Replaying the first key is deduplicated (200, no new charge).
+        second = submit(1)
+        assert second.status_code == 200
         balance = session.get(f"{server.base_url}/api/credits/balance", timeout=10)
-        assert balance.json()["balance"] == 8
+        assert balance.json()["balance"] == 0
         jid = first.json()["job_id"]
         cancelled = session.post(f"{server.base_url}/api/jobs/{jid}/cancel", timeout=10)
         assert cancelled.status_code == 200
-        assert submit(3).status_code == 200
-        assert submit(4).status_code == 503
+        # Cancellation is user-chosen: no refund (see jobs._run_pipeline).
+        # The single free credit is spent, so new submissions are 402.
+        assert submit(3).status_code == 402
+        # A retry of the CANCELLED job re-runs it without a new charge.
         retry = session.post(f"{server.base_url}/api/jobs/{jid}/retry", timeout=10)
-        assert retry.status_code == 503
-        second_jid = second.json()["job_id"]
-        assert session.post(f"{server.base_url}/api/jobs/{second_jid}/cancel", timeout=10).status_code == 200
-        retry = session.post(f"{server.base_url}/api/jobs/{jid}/retry", timeout=10)
-        assert retry.status_code == 200
-        assert submit(4).status_code == 503
+        assert retry.status_code == 200, retry.text
+        session.post(f"{server.base_url}/api/jobs/{jid}/cancel", timeout=10)
+        assert submit(4).status_code == 402
     finally:
         server.stop()
         if server._data_dir:

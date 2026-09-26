@@ -53,15 +53,15 @@ class TestAdminCredits:
         r = admin_session.post(f"{clean_server.base_url}/api/admin/credits/add",
                                params={"user_id": user_id, "amount": 5, "reason": "Test grant"})
         assert r.status_code == 200
-        assert r.json()["new_balance"] == 15
+        assert r.json()["new_balance"] == 6
 
     def test_remove_credits(self, clean_server, admin_session, user_session):
         r = user_session.get(f"{clean_server.base_url}/api/auth/me")
         user_id = r.json()["user"]["id"]
         r = admin_session.post(f"{clean_server.base_url}/api/admin/credits/remove",
-                               params={"user_id": user_id, "amount": 3, "reason": "Test removal"})
+                               params={"user_id": user_id, "amount": 1, "reason": "Test removal"})
         assert r.status_code == 200
-        assert r.json()["new_balance"] == 7
+        assert r.json()["new_balance"] == 0
 
     def test_remove_too_many(self, clean_server, admin_session, user_session):
         r = user_session.get(f"{clean_server.base_url}/api/auth/me")

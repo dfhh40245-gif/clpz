@@ -2,6 +2,7 @@
 import os
 import sys
 import time
+import uuid
 import socket
 import subprocess
 import shutil
@@ -159,7 +160,7 @@ class TestDesktopMode:
         assert r.status_code == 200
 
     def test_upload_without_auth(self, clean_server):
-        """Upload should work in desktop mode without auth."""
+        """Upload requires an account now (credit model)."""
         from jobs import _find_bin
         ffmpeg = _find_bin("ffmpeg")
         test_file = Path(os.path.abspath(".")) / "test_noauth.mp4"
@@ -176,7 +177,7 @@ class TestDesktopMode:
                     files={"file": ("test.mp4", f, "video/mp4")},
                     data={"max_clips": "1"}
                 )
-            assert r.status_code == 200, f"Upload without auth failed: {r.text}"
+            assert r.status_code == 401, f"expected 401 sign-in required, got {r.status_code}: {r.text}"
         finally:
             test_file.unlink(missing_ok=True)
 
@@ -216,10 +217,15 @@ class TestReopenAfterCrash:
 
     def test_restart_after_job(self, clean_server):
         """Create a job, wait a moment, then verify server still works."""
-        r = requests.post(f"{clean_server.base_url}/api/jobs",
-                          json={"url": "https://youtube.com/watch?v=reopen_test",
-                                "max_clips": 1})
-        assert r.status_code == 200
+        s = requests.Session()
+        s.post(f"{clean_server.base_url}/api/auth/signup",
+               json={"email": f"reopen_{uuid.uuid4().hex[:8]}@test.com",
+                     "password": "pass123456"}, timeout=10)
+        r = s.post(f"{clean_server.base_url}/api/jobs",
+                   json={"url": "https://youtube.com/watch?v=reopen_test",
+                         "max_clips": 1,
+                         "idempotency_key": f"reopen_{uuid.uuid4().hex[:8]}"})
+        assert r.status_code == 200, r.text
         # Wait briefly for the job to start
         time.sleep(2)
         # Server should still respond normally

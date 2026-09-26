@@ -66,7 +66,7 @@ class TestSessionPersistence:
         # Second request — same session should still work
         r2 = s.get(f"{clean_server.base_url}/api/credits/balance")
         assert r2.status_code == 200
-        assert r2.json()["balance"] == 10
+        assert r2.json()["balance"] == 1
         # Third request — still valid
         r3 = s.get(f"{clean_server.base_url}/api/auth/me")
         assert r3.status_code == 200
