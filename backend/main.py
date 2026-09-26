@@ -23,6 +23,7 @@ import cloud_identity
 import email_service
 import languages
 import gumroad as gumroad_mod
+import dodo as dodo_mod
 from pipeline import captions as _captions, cutter as _cutter
 
 class _RateLimiter:
@@ -718,6 +719,30 @@ async def gumroad_webhook(request: Request):
     if data is None:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
     result = gumroad_mod.process_webhook(data)
+    return {"ok": True, **result}
+
+
+@app.post("/api/payments/dodo/webhook")
+async def dodo_webhook(request: Request):
+    """Receive Dodo Payments webhooks (Standard Webhooks verification).
+
+    Phase 6: fulfillment inbox only — checkout stays CLOSED (no session
+    creation endpoint until product terms + sandbox acceptance are done).
+    Security: webhook-id/timestamp/signature verified over the raw body;
+    bounded admission mirrors the Gumroad route.
+    """
+    raw = await request.body()
+    if len(raw) > jobs.WEBHOOK_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Webhook payload too large")
+    wid = request.headers.get("webhook-id", "")
+    ts = request.headers.get("webhook-timestamp", "")
+    sig = request.headers.get("webhook-signature", "")
+    if not dodo_mod.verify_signature(raw, wid, ts, sig):
+        raise HTTPException(status_code=403, detail="Invalid webhook signature")
+    data = dodo_mod._parse_payload(raw)
+    if data is None:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    result = dodo_mod.process_webhook(data, event_uid=wid)
     return {"ok": True, **result}
 
 

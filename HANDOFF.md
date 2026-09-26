@@ -1,6 +1,47 @@
-# CLPZ Session Handoff — 2026-09-26 (update 11: PHASE 5 — packaging verified locally)
+# CLPZ Session Handoff — 2026-09-26 (update 12: PHASE 6 — DodoPayments engineering)
 
-## THIS SESSION (update 11) — PHASE 5: full local build + installer + installed-build E2E
+## THIS SESSION (update 12) — PHASE 6: Dodo webhook fulfillment built + tested, checkout stays closed
+- New `backend/dodo.py`: Standard-Webhooks verification (`webhook-id` /
+  `webhook-timestamp` / `webhook-signature` over the raw body, base64
+  `whsec_` key, 300 s skew tolerance, fail-closed on anything malformed;
+  no-secret passes ONLY in debug, mirroring the Gumroad rule), envelope/flat
+  payload normalization, paid/refunded/cancelled/ignored mapping where
+  UNKNOWN types are recorded-never-granted, `clpz_user_id`-metadata-first
+  ownership (browser-supplied identity never sufficient), env allowlist +
+  credit mapping, and the exact-once record→grant→reverse flow through the
+  existing atomic ledger helpers (local ledger stays the spend authority).
+- New route `POST /api/payments/dodo/webhook` (1 MB cap → 413, bad signature
+  → 403, bad JSON → 400). NO checkout-session endpoint (closed by owner
+  decision). Gumroad routes untouched (migration audit pending).
+- New `backend/tests/test_dodo.py` (**17 passed**): HMAC vectors generated
+  locally (accept/tamper/wrong-secret/missing/stale/whsec-prefix/no-secret
+  fail-closed), grant-once, duplicate no-op, metadata binding, unlinked 0,
+  blocked-product 0, unknown-type 0, refund-reverses-once (never negative),
+  flat-shape tolerance, plus 3 in-process HTTP route tests reusing the
+  TestClient pattern. Neighbors green (gumroad + ledger_atomicity +
+  phase4_security + support_bundle: 51 passed).
+- `.env.example`: `DODO_API_KEY` / `DODO_WEBHOOK_SECRET` / `DODO_PRODUCT_IDS`
+  / `DODO_PRODUCT_CREDITS` / `DODO_DEFAULT_CREDITS` (server-only).
+  Support-bundle scrub already covers `dodo_*` tokens (pre-existing regex).
+
+### 6.1 EXTERNALLY BLOCKED (needs owner/Dodo — recorded, not attempted)
+- Approved Dodo merchant/test account, test-mode API + webhook keys,
+  configured products, sandbox lifecycle events; vectors above implement the
+  documented scheme but MUST be re-confirmed against a live test-mode
+  delivery before checkout opens (per migration doc, checkout stays closed).
+- Price/grant/expiry terms unconfirmed → no priced products, no price-copy
+  changes. Gumroad historical-obligation audit (production data) before any
+  route deletion. Keys never in the repo.
+
+### Roadmap
+Phases 3–6 DONE. All locally achievable work complete. Remaining: owner-gated
+publish (Phase 5 installer ready: sha256 `6cf0d09b…beed688b`) + Dodo sandbox
+acceptance above. Final full-suite validation below.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 11) — PHASE 5: full local build + installer + installed-build E2E
 - `build_windows.py --skip-ui` (React dist verified fresher than src):
   PyInstaller server + launcher exes, models bundled, tools smoke-OK
   (ffmpeg/ffprobe/yt-dlp/deno), secret audit CLEAN (85 files), manifest 359
