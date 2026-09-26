@@ -47,6 +47,15 @@ tree (would regress "install must not expose the repo"). Git-recoverable at any 
 - Final pixel/render confirmation of the dashboard needs a real browser (Chrome/
   Playwright absent here); structural + syntax + data-flow are verified as above.
 
+**Verification (this cleanup, commit b29a9aa):**
+- Backend suite, foreground: `329 passed, 1 failed, 2 skipped, 9 deselected` in 3:33.
+  The 1 failure — `test_remediation.py::test_deleted_job_not_rehydrated_after_restart`
+  — is a flaky live-uvicorn-subprocess test (HTTP `ConnectionResetError 10054` under
+  full-suite load); it PASSES in isolation (`1 passed in 10.44s`). Effective baseline
+  holds: 330 non-deselected tests green. No backend code changed this session.
+- `node --check` on the clpz.html inline script → OK. HTML parser → 0 duplicate IDs,
+  sections balanced 7/7. Both legacy files confirmed unreferenced by `git grep` before `git rm`.
+
 ## THIS SESSION (commit 5d4f7a4) — user tested the installed app and rejected the UI
 User's directives (screenshot-vs-reference test): the reference image
 (docs/ui-checks/reference-home.png) is the source of truth; no controls over the
