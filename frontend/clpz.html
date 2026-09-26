@@ -258,13 +258,16 @@
 
     /* -- HOME = the reference composition -- */
     .container{width:min(1240px,100%);padding:0 38px 60px}
-    .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative;padding-top:40px}
+    .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;text-align:center;padding:96px 0 84px}
+    .hero-inner{width:min(1100px,100%);margin:auto;display:flex;flex-direction:column;align-items:center}
     .hero-eyebrow{display:inline-flex;align-items:center;gap:12px;color:var(--accent);font:650 11px 'Inter',system-ui,sans-serif;letter-spacing:.34em;text-transform:uppercase}
     .hero-eyebrow::before{content:"";width:34px;height:1px;background:var(--accent);opacity:.8}
     .hero-title{margin:18px 0 0;font-size:clamp(44px,6vw,74px);font-weight:600;letter-spacing:-.03em;line-height:1.06;color:#f5efe5}
     .hero-title em{font-style:normal;color:var(--accent)}
     .hero-sub{margin:14px 0 0;color:var(--muted);font-size:16px}
-    .hero-stage{position:relative;margin-top:34px;display:flex;align-items:center;justify-content:center;gap:clamp(28px,6vw,96px)}
+    .hero-stage{margin-top:40px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:clamp(24px,4vw,72px);width:100%}
+    .hero-side-label{justify-self:end}
+    .hero-steps{justify-self:start}
     .hero-side-label{display:flex;align-items:center;gap:12px;color:var(--accent);font:650 10px 'Inter',system-ui,sans-serif;letter-spacing:.3em;text-transform:uppercase;text-align:left;line-height:1.9}
     .hero-side-label::before{content:"";width:22px;height:1px;background:var(--accent);flex:0 0 auto}
     .hero-steps{display:flex;flex-direction:column;gap:18px;font:600 11px 'Inter',system-ui,sans-serif;letter-spacing:.28em;text-transform:uppercase;color:#8d8478;text-align:left}
@@ -273,21 +276,41 @@
     .phone .phone-notch{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);width:78px;height:20px;border-radius:12px;background:#050505}
     .phone video,.phone .phone-empty{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:cover;border-radius:30px;background:
       radial-gradient(140px 180px at 50% 38%, rgba(120,70,25,.30), rgba(10,8,6,0) 70%), #0a0908}
-    .phone-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#8d8478}
+    .phone-demo{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);border-radius:30px;overflow:hidden;background:
+      radial-gradient(150px 190px at 50% 36%, rgba(160,96,32,.34), rgba(10,8,6,0) 68%),
+      radial-gradient(220px 300px at 50% 70%, rgba(96,56,20,.22), rgba(10,8,6,0) 72%),
+      linear-gradient(180deg,#0d0b09 0%,#0a0806 100%)}
+    .phone-demo .silhouette{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:78%;height:62%;
+      background:radial-gradient(90px 70px at 50% 18%, #33261a 0%, #2b1f14 44%, rgba(43,31,20,0) 72%),
+      linear-gradient(180deg, rgba(38,27,17,0) 0%, #241a10 34%, #1b130b 100%);
+      border-radius:46% 46% 0 0 / 22% 22% 0 0}
+    .phone-demo .keylight{position:absolute;top:14%;left:18%;width:44%;height:34%;border-radius:50%;
+      background:radial-gradient(closest-side, rgba(226,151,66,.16), rgba(226,151,66,0));filter:blur(6px)}
+    .phone-demo .mic-arm{position:absolute;right:12%;top:40%;width:14%;height:2px;background:#3a3128;transform:rotate(28deg);border-radius:2px}
+    .phone-demo .mic-arm::after{content:"";position:absolute;right:-7px;top:-5px;width:14px;height:14px;border-radius:50%;background:#2e2721;border:1px solid #453b30}
     .phone-caption{position:absolute;z-index:2;left:0;right:0;bottom:20%;text-align:center;font:800 15px 'Inter',system-ui,sans-serif;letter-spacing:.02em;text-transform:uppercase;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)}
     .phone-caption b{color:var(--accent)}
     .phone-bar{position:absolute;z-index:2;left:22px;right:22px;bottom:14px}
     .phone-bar .track{height:3px;border-radius:99px;background:rgba(255,255,255,.18)}
     .phone-bar .track i{display:block;width:28%;height:100%;border-radius:inherit;background:var(--accent)}
     .phone-meta{display:flex;justify-content:space-between;margin-top:7px;color:#b6ac9d;font:600 10px ui-monospace,Consolas,monospace;letter-spacing:.06em}
-    .hero-import{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:12px;z-index:5;width:min(560px,92%)}
-    .hero-url{display:flex;align-items:center;gap:8px;width:100%;padding:6px 6px 6px 16px;border:1px solid var(--rail-line);border-radius:999px;background:rgba(12,10,8,.85)}
-    .hero-url input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font-size:13px;padding:9px 0}
-    .hero-url input::placeholder{color:#7c7368}
-    .hero-or{display:flex;align-items:center;gap:10px;color:var(--quiet);font:600 9px ui-monospace,monospace;letter-spacing:.24em;text-transform:uppercase}
-    .hero-or::before,.hero-or::after{content:"";height:1px;width:46px;background:var(--line)}
+    .hero-import{margin-top:38px;display:flex;flex-direction:column;align-items:center;gap:14px;z-index:5;width:min(620px,94%);position:relative}
+    .hero-cta-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center}
     .hero-actions{display:flex;gap:10px;align-items:center}
-    .hero-footer{position:absolute;left:0;right:0;bottom:26px;display:flex;flex-direction:column;align-items:center;gap:10px;color:#7c7368;font:600 10px 'Inter',system-ui,sans-serif;letter-spacing:.34em;text-transform:uppercase}
+    .captions-toggle{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+    .captions-toggle .seg{display:inline-flex;border:1px solid var(--rail-line);border-radius:999px;overflow:hidden}
+    .captions-toggle .seg button{min-height:0;border:0;border-radius:0;background:transparent;color:var(--muted);font-size:11px;padding:5px 12px;transition:background .15s,color .15s}
+    .captions-toggle .seg button.on{background:var(--accent-soft);color:var(--accent)}
+    /* URL popover: compact modal, never in the hero flow */
+    .url-popover{position:fixed;z-index:60;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.7)}
+    .url-popover.show{display:flex}
+    .url-popover .box{width:min(440px,92%);padding:24px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+    .url-popover h3{margin:0 0 4px;font-size:17px;color:#fff}
+    .url-popover p{margin:0 0 14px;color:var(--muted);font-size:12px}
+    .url-popover input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);font-size:13px;outline:none;margin-bottom:12px}
+    .url-popover input:focus{border-color:rgba(226,151,66,.55)}
+    .url-popover .row{display:flex;gap:8px;justify-content:flex-end}
+    .hero-footer{margin-top:auto;padding-top:26px;display:flex;flex-direction:column;align-items:center;gap:10px;color:#7c7368;font:600 10px 'Inter',system-ui,sans-serif;letter-spacing:.34em;text-transform:uppercase}
     .hero-footer::before{content:"";width:1px;height:26px;background:var(--accent);opacity:.8}
 
     /* Stats: quiet inline strip under hero (visible on scroll) */
@@ -301,7 +324,7 @@
 
     /* Quick forge: hidden on home (import lives in the hero); kept for compat */
     .quick-forge{display:none}
-    .hero-import .error{position:absolute;top:100%;margin-top:8px}
+    .hero-import .error{margin-top:2px}
 
     /* Sections below the hero keep the calm look */
     .section-head h2{font-size:22px;letter-spacing:-.4px}
@@ -321,21 +344,179 @@
 
     .empty{background:rgba(18,16,16,.6)}
 
+    /* Templates: visual caption previews */
+    .template-card{border:1px solid var(--line);border-radius:14px;background:rgba(18,16,16,.7);transition:border .18s,transform .15s}
+    .template-card:hover{border-color:rgba(255,255,255,.18);transform:translateY(-2px)}
+    .template-card.selected{border-color:rgba(226,151,66,.65);box-shadow:0 0 0 1px rgba(226,151,66,.35)}
+    .tpl-demo{position:relative;aspect-ratio:9/13;width:100%;border-radius:13px 13px 0 0;overflow:hidden;background:
+      radial-gradient(120px 150px at 50% 40%, rgba(160,96,32,.30), rgba(10,8,6,0) 70%),
+      linear-gradient(180deg,#0e0c0a,#0a0806)}
+    .tpl-scene{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:70%;height:55%;
+      background:radial-gradient(70px 55px at 50% 16%, #33261a 0%, #2b1f14 46%, rgba(43,31,20,0) 74%),
+      linear-gradient(180deg, rgba(38,27,17,0) 0%, #241a10 40%, #1b130b 100%);
+      border-radius:46% 46% 0 0 / 24% 24% 0 0}
+    .tpl-cap{position:absolute;left:8px;right:8px;bottom:12%;text-align:center;font-weight:800;font-size:13px;line-height:1.25;color:#fff;text-transform:uppercase;letter-spacing:.01em;text-shadow:0 2px 8px rgba(0,0,0,.85)}
+    .tpl-cap b{font-weight:800}
+    .tpl-clean b{color:#fff;background:rgba(0,0,0,.45);padding:0 4px;border-radius:4px}
+    .tpl-bold{font-size:16px}
+    .tpl-bold b{color:#e29742}
+    .tpl-minimal{font-size:9px;font-weight:600;letter-spacing:.08em;color:#e8e2d8;bottom:8%;text-transform:none}
+    .tpl-subtitle{font-size:9px;font-weight:500;text-transform:none;bottom:6%;background:rgba(0,0,0,.62);padding:5px 9px;border-radius:5px;font-weight:600}
+    .tpl-highlight b{background:#e29742;color:#14100b;padding:0 4px;border-radius:4px}
+    .tpl-creator{font-size:15px;text-transform:uppercase;bottom:16%}
+    .tpl-creator b{background:#e29742;color:#14100b;padding:0 4px;border-radius:4px}
+    .tpl-boxed{font-size:10px}
+    .tpl-boxed b{background:#e29742;color:#14100b;padding:1px 5px;border-radius:4px}
+    .tpl-check{color:var(--accent);font-size:10px;font-weight:700;letter-spacing:.06em}
+
+    /* Settings sections */
+    .settings-h{margin:30px 0 4px;color:var(--accent);font:650 10px 'Inter',sans-serif;letter-spacing:.3em;text-transform:uppercase}
+    .settings-h:first-of-type{margin-top:22px}
+
+    /* Avatar button (top-right) */
+    .avatar-btn{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--rail-line);border-radius:50%;background:linear-gradient(135deg,rgba(226,151,66,.85),rgba(160,96,32,.85));color:#14100b;font:700 13px 'Inter',system-ui,sans-serif;letter-spacing:.02em;transition:border .18s,transform .15s}
+    .avatar-btn:hover{border-color:rgba(255,255,255,.2);transform:translateY(-1px)}
+
+    /* Profile dropdown */
+    .profile-menu{position:fixed;z-index:60;display:none;flex-direction:column;min-width:210px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 18px 50px rgba(0,0,0,.6);overflow:hidden}
+    .profile-menu.show{display:flex}
+    .profile-menu .pm-head{padding:12px 14px;border-bottom:1px solid var(--line)}
+    .profile-menu .pm-head strong{display:block;font-size:13px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .profile-menu .pm-head small{color:var(--accent);font-size:11px;font-weight:650}
+    .profile-menu button{border:0;background:transparent;color:var(--muted);text-align:left;padding:10px 14px;font-size:12px;min-height:0;border-radius:0}
+    .profile-menu button:hover{color:var(--text);background:rgba(255,255,255,.05)}
+
     /* processing/settings/projects get vertical rhythm under the rail */
     .processing{padding-top:120px}
     #view-projects,#view-settings,#view-clips,#view-templates{padding-top:110px}
     /* hero centers on the WINDOW, not the rail-shifted main column */
-    #view-dashboard .hero{margin-left:-110px}
+    @media(min-width:901px){#view-dashboard .hero{margin-left:-110px;margin-right:-44px}}
+
+    @media(max-width:1180px){
+      .hero-side-label{display:none}
+      .hero-steps{display:none}
+      .hero-stage{grid-template-columns:1fr;justify-items:center}
+    }
+    /* Tall-but-finite viewports (1920x1080): trim padding, keep full-size phone */
+    @media(max-height:1180px){
+      .hero{padding:84px 0 44px}
+      .hero-stage{margin-top:28px}
+      .hero-import{margin-top:26px}
+      .hero-footer{padding-top:16px}
+      .hero-footer::before{height:16px}
+    }
+
+    /* Mid-size laptops (1536x864): medium compaction */
+    @media(max-height:1000px) and (min-height:861px) and (max-width:1700px){
+      .hero{padding:64px 0 28px}
+      .hero-title{font-size:clamp(34px,3.4vw,44px)}
+      .hero-sub{margin-top:10px;font-size:14px}
+      .hero-stage{margin-top:20px}
+      .hero-import{margin-top:18px;gap:9px}
+      .phone{width:200px}
+      .hero-steps{gap:14px}
+      .hero-footer{padding-top:14px}
+      .hero-footer::before{height:14px}
+    }
+
+    /* Short viewports (laptop 1366x768): compress the hero vertically so
+       everything fits without scroll/overlap. */
+    @media(max-height:860px){
+      .hero{padding:84px 0 40px}
+      .hero-title{font-size:clamp(38px,4.6vw,54px)}
+      .hero-stage{margin-top:24px}
+      .hero-import{margin-top:22px;gap:10px}
+      .phone{width:200px}
+      .hero-steps{gap:12px}
+      .hero-footer{padding-top:14px}
+      .hero-footer::before{height:14px}
+    }
+    @media(max-height:760px) and (max-width:1440px){
+      .hero{padding:72px 0 28px}
+      .hero-title{font-size:clamp(34px,4.2vw,46px)}
+      .phone{width:172px}
+      .hero-stage{margin-top:18px}
+      .hero-import{margin-top:16px}
+    }
+
+    /* Short viewports (laptop 1366x768): compress the hero vertically so
+       everything fits without scroll/overlap. */
+    @media(max-height:860px){
+      .hero{padding:72px 0 20px}
+      .hero-title{font-size:clamp(34px,4vw,48px)}
+      .hero-sub{margin-top:10px;font-size:14px}
+      .hero-stage{margin-top:20px}
+      .hero-import{margin-top:18px;gap:9px}
+      .phone{width:190px}
+      .hero-steps{gap:12px}
+      .hero-footer{padding-top:12px}
+      .hero-footer::before{height:12px}
+    }
+    @media(max-height:760px) and (max-width:1440px){
+      .hero{padding:64px 0 14px}
+      .hero-title{font-size:clamp(30px,3.6vw,42px)}
+      .phone{width:168px}
+      .hero-stage{margin-top:14px}
+      .hero-import{margin-top:12px;gap:7px}
+      .hero-footer{display:none}
+    }
+
+    /* Short viewports (laptop 1366x768): compress the hero vertically so
+       everything fits without scroll/overlap. */
+    @media(max-height:860px){
+      .hero{padding:72px 0 20px}
+      .hero-title{font-size:clamp(34px,4vw,48px)}
+      .hero-sub{margin-top:10px;font-size:14px}
+      .hero-stage{margin-top:20px}
+      .hero-import{margin-top:18px;gap:9px}
+      .phone{width:190px}
+      .hero-steps{gap:12px}
+      .hero-footer{padding-top:12px}
+      .hero-footer::before{height:12px}
+    }
+    @media(max-height:760px) and (max-width:1440px){
+      .hero{padding:56px 0 10px}
+      .hero-title{font-size:clamp(28px,3vw,36px)}
+      .hero-sub{margin-top:8px;font-size:13px}
+      .phone{width:162px}
+      .hero-stage{margin-top:12px}
+      .hero-import{margin-top:10px;gap:7px}
+      .hero-footer{padding-top:10px}
+      .hero-footer::before{height:10px}
+    }
+
+    /* Short viewports (laptop 1366x768): compress the hero vertically so
+       everything fits without scroll/overlap. */
+    @media(max-height:860px){
+      .hero{padding:72px 0 20px}
+      .hero-title{font-size:clamp(34px,4vw,48px)}
+      .hero-sub{margin-top:10px;font-size:14px}
+      .hero-stage{margin-top:20px}
+      .hero-import{margin-top:18px;gap:9px}
+      .phone{width:190px}
+      .hero-steps{gap:12px}
+      .hero-footer{padding-top:12px}
+      .hero-footer::before{height:12px}
+    }
+    @media(max-height:800px) and (max-width:1440px){
+      .hero{padding:56px 0 10px}
+      .hero-title{font-size:clamp(28px,3vw,36px)}
+      .hero-sub{margin-top:8px;font-size:13px}
+      .phone{width:162px}
+      .hero-stage{margin-top:12px}
+      .hero-import{margin-top:10px;gap:7px}
+      .hero-footer{padding-top:10px}
+      .hero-footer::before{height:10px}
+    }
 
     @media(max-width:900px){
       .rail{left:12px;padding:8px 6px}
       .rail button{width:40px;height:40px;font-size:17px}
       main{padding-left:70px;padding-right:16px}
       .topbar{padding:0 18px}
-      .hero-stage{gap:18px}
-      .hero-side-label{display:none}
-      .hero-steps{display:none}
-      .hero-import{bottom:70px}
+      .phone{width:210px}
+      .hero-title{font-size:clamp(36px,7vw,54px)}
+      .hero-cta-row{flex-direction:column}
     }
   </style>
 
@@ -361,51 +542,76 @@
       <!-- ── Dashboard ─────────────────────────────────── -->
       <section class="view active" id="view-dashboard">
         <div class="hero">
-          <span class="hero-eyebrow">Desktop Video Studio</span>
-          <h1 class="hero-title">Find the clip<br>inside the <em>video.</em></h1>
-          <p class="hero-sub">Transcribed. Cut. Reframed. Captioned. On your device.</p>
+          <div class="hero-inner">
+            <span class="hero-eyebrow">Desktop Video Studio</span>
+            <h1 class="hero-title">Find the clip<br>inside the <em>video.</em></h1>
+            <p class="hero-sub">Transcribed. Cut. Reframed. Captioned.</p>
 
-          <div class="hero-stage">
-            <div class="hero-side-label">From long form<br>to short form</div>
-            <div class="phone" id="hero-phone">
-              <div class="phone-notch"></div>
-              <div class="phone-empty" id="phone-empty">
-                <span style="font-size:22px">✂</span>
-                <span style="font:600 10px 'Inter',sans-serif;letter-spacing:.22em;text-transform:uppercase">Your clip appears here</span>
+            <div class="hero-stage">
+              <div class="hero-side-label">From long form<br>to short form</div>
+              <div class="phone" id="hero-phone">
+                <div class="phone-notch"></div>
+                <div class="phone-demo" id="phone-demo">
+                  <div class="keylight"></div>
+                  <div class="silhouette"></div>
+                  <div class="mic-arm"></div>
+                </div>
+                <video id="phone-video" style="display:none" muted playsinline></video>
+                <div class="phone-caption" id="phone-caption">This <b>changed</b> everything</div>
+                <div class="phone-bar"><div class="track"><i id="phone-track"></i></div>
+                  <div class="phone-meta"><span id="phone-time">00:12 / 00:45</span><span>&#9974;</span></div>
+                </div>
               </div>
-              <div class="phone-caption">This <b>changed</b> everything</div>
-              <div class="phone-bar"><div class="track"><i></i></div>
-                <div class="phone-meta"><span>00:12 / 00:45</span><span>⛶</span></div>
+              <div class="hero-steps">
+                <span>Transcribe</span><span>Find moments</span><span>Cut &amp; reframe</span><span>Add captions</span><span>Export</span>
               </div>
             </div>
-            <div class="hero-steps">
-              <span>Transcribe</span><span>Find moments</span><span>Cut &amp; reframe</span><span>Add captions</span><span>Export</span>
+
+            <div class="hero-import">
+              <div class="captions-toggle">
+                <span>Captions</span>
+                <span class="seg">
+                  <button type="button" id="cap-on" class="on">On</button>
+                  <button type="button" id="cap-off">Off</button>
+                </span>
+              </div>
+              <div class="hero-cta-row">
+                <input id="file" type="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-msvideo,video/*" hidden>
+                <button class="secondary" id="upload-box" type="button">↑ Import video</button>
+                <button class="secondary" id="open-url-pop" type="button">↗ Paste YouTube URL</button>
+              </div>
+              <div class="selected-file" id="selected-file"><span class="file-badge">▣</span><div class="file-details"><strong id="file-name"></strong><span id="file-size"></span></div><button class="quiet-btn" id="change-file" type="button">Change</button><button class="quiet-btn" id="remove-file" type="button" aria-label="Remove selected video">×</button><button class="primary" id="forge-file" type="button">Create clips</button></div>
+              <div class="error" role="alert" id="error"></div>
             </div>
           </div>
-
-          <div class="hero-import">
-            <div class="hero-url"><input id="url" type="url" inputmode="url" placeholder="Paste a YouTube link..." aria-label="YouTube URL"><button id="forge-url" class="primary">Create clips</button></div>
-            <div class="hero-or">or</div>
-            <div class="hero-actions">
-              <input id="file" type="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-msvideo,video/*" hidden>
-              <button class="secondary" id="upload-box" type="button">↑ Import a video file</button>
-              <span class="allowed" style="margin:0">MP4 · MOV · MKV · WebM · AVI</span>
-            </div>
-            <div class="selected-file" id="selected-file"><span class="file-badge">▣</span><div class="file-details"><strong id="file-name"></strong><span id="file-size"></span></div><button class="quiet-btn" id="change-file" type="button">Change</button><button class="quiet-btn" id="remove-file" type="button" aria-label="Remove selected video">×</button><button class="primary" id="forge-file" type="button">Create clips</button></div>
-            <div class="error" role="alert" id="error"></div>
-          </div>
-
           <div class="hero-footer">Built for creators</div>
         </div>
 
-        <div class="container">
-          <div class="stat-row" id="stat-row">
-            <div class="stat gold"><small>Credits</small><strong id="stat-credits">—</strong></div>
-            <div class="stat"><small>Projects</small><strong id="stat-projects">0</strong></div>
-            <div class="stat"><small>Clips made</small><strong id="stat-clips">0</strong></div>
-            <div class="stat"><small>Cost per clip</small><strong id="stat-cost">1</strong></div>
-          </div>
+        <div class="container" id="home-below" style="display:none">
+          <div class="section-head"><div><h2>Recent projects</h2><p>Pick up where your ideas left off.</p></div><button class="secondary" data-nav="projects">View all</button></div>
+          <div class="project-grid" id="dash-projects"></div>
+          <div class="empty" id="dash-projects-empty" style="display:none"><span class="empty-icon">▣</span><h3>No projects yet</h3><p>Import a video to get started.</p></div>
 
+          <div class="section-head" style="margin-top:36px"><div><h2>Recent clips</h2><p>Ready to refine, export, and share.</p></div></div>
+          <div class="clip-grid" id="dash-clips"></div>
+          <div class="empty" id="dash-clips-empty" style="display:none"><span class="empty-icon">✂</span><h3>No clips yet</h3><p>Your first clips will appear here. Import a video to start.</p></div>
+        </div>
+      </section>
+
+      <!-- -- URL popover -- -->
+      <div class="url-popover" id="url-popover" role="dialog" aria-modal="true" aria-label="Paste YouTube URL">
+        <div class="box">
+          <h3>Paste a YouTube link</h3>
+          <p>CLPZ will transcribe it and find the best moments.</p>
+          <input id="url" type="url" inputmode="url" placeholder="https://youtube.com/watch?v=..." aria-label="YouTube URL">
+          <div class="row">
+            <button class="quiet-btn" id="url-cancel" type="button">Cancel</button>
+            <button class="primary" id="forge-url" type="button">Create clips</button>
+          </div>
+        </div>
+      </div>
+
+        <div class="container">
           <div class="section-head" style="margin-top:36px"><div><h2>Recent projects</h2><p>Pick up where your ideas left off.</p></div><button class="secondary" data-nav="projects">View all</button></div>
           <div class="project-grid" id="dash-projects"></div>
           <div class="empty" id="dash-projects-empty" style="display:none"><span class="empty-icon">▣</span><h3>No projects yet</h3><p>Import a video above to get started.</p></div>
@@ -453,8 +659,15 @@
       <!-- ── Settings ──────────────────────────────────── -->
       <section class="view" id="view-settings">
         <div class="container">
-          <div class="section-head"><div><h2>Your workspace</h2><p>Check that your device is ready to create.</p></div><button class="secondary" id="refresh-diagnostics">Refresh</button></div>
-          <div class="settings-grid" id="diagnostics"></div>
+          <div class="section-head"><div><h2>Settings</h2><p>Your account, captions, and output.</p></div></div>
+          <h3 class="settings-h">Account</h3>
+          <div class="settings-grid" id="settings-account"></div>
+          <h3 class="settings-h">Captions</h3>
+          <div class="settings-grid" id="settings-captions"></div>
+          <h3 class="settings-h">Output</h3>
+          <div class="settings-grid" id="settings-output"></div>
+          <div style="margin-top:40px"><button class="quiet-btn" id="show-diagnostics" style="font-size:12px">Show diagnostics</button></div>
+          <div class="settings-grid" id="diagnostics" style="display:none;margin-top:14px"></div>
         </div>
       </section>
       <!-- ── Templates (caption styles) ──────────────── -->
@@ -616,11 +829,22 @@
     <p>Get 10 more credits for $2.50 to continue forging clips.</p>
     <div style="margin-top:20px;display:flex;gap:10px"><button class="primary" onclick="toast('Payment system coming soon!')">Get 10 Credits — $2.50</button><button class="secondary" onclick="showView('dashboard')">Back</button></div>
   </div>
+  <div class="auth-modal" id="siteauth-modal" role="dialog" aria-modal="true" aria-labelledby="siteauth-title">
+    <div class="auth-card" style="text-align:center">
+      <span class="hero-eyebrow" style="justify-content:center">Desktop video studio</span>
+      <h2 id="siteauth-title" style="margin-top:14px">Sign in to CLPZ</h2>
+      <p style="margin-bottom:20px">Your account lives on the CLPZ website. Sign in there once and this app continues automatically.</p>
+      <div class="auth-error" id="siteauth-error"></div>
+      <button class="primary" id="siteauth-continue" style="width:100%">Continue in browser</button>
+      <div id="siteauth-status" role="status" style="margin-top:14px;color:var(--muted);font-size:12px;min-height:18px"></div>
+    </div>
+  </div>
   <div class="toast" id="toast" role="status"></div>
 
   <script>
     const DESKTOP_MODE=new URLSearchParams(window.location.search).get('desktop')==='1';
-    const state={jobId:null,job:null,file:null,poll:null,timerTick:null,timerStartedAt:null,modalClip:null,editorClip:null,captionWords:null,projects:[],user:null,authMode:'signup'};
+    const WEBSITE='https://clpzit.vercel.app';
+    const state={jobId:null,job:null,file:null,poll:null,timerTick:null,timerStartedAt:null,modalClip:null,editorClip:null,captionWords:null,projects:[],user:null,authMode:'signup',cloud:null};
     const $=(s,r=document)=>r.querySelector(s);
     const $$=(s,r=document)=>[...r.querySelectorAll(s)];
     const visibleStages=[
@@ -666,14 +890,14 @@
     // ── Auth ──
     async function checkAuth(){
       // Credit model (login -> 1 free credit -> buy): auth is required in
-      // desktop mode too. `desktop` only affects chrome (user-area visibility).
+      // desktop mode too. The website (not this app) is the login interface.
       try{const r=await api('/api/auth/me');
         if(r&&r.user){state.user=r.user;
           try{const c=await api('/api/credits/balance');state.user.credits=c.balance;state.costPerForge=c.cost_per_forge;}catch(_){}
           renderUserBadge();return;}
       }catch(_){}
       state.user=null;renderUserBadge();
-      if(!state._authShown){state._authShown=true;showAuthModal();}
+      if(!state._authShown){state._authShown=true;if(DESKTOP_MODE)showSiteAuth();else showAuthModal();}
       return;
     }
     async function _checkAuthLegacy(){
@@ -685,7 +909,47 @@
       }catch(_){}
       state.user=null;renderUserBadge();
     }
-    function renderUserBadge(){const a=$('#user-area');if(state.user){const cr=state.user.credits??state.user.uses_remaining??0;a.innerHTML=`<span class="user-badge"><span class="credits">${cr} credit${cr===1?'':''}</span> ${esc(state.user.display_name||state.user.email)} <button class="quiet-btn" onclick="logoutUser()" style="font-size:10px;padding:2px 6px">Log out</button></span>`;}else{a.innerHTML=`<button class="quiet-btn" onclick="showAuthModal()" style="font-size:12px">Log in</button>`;}}
+    function renderUserBadge(){
+      const a=$('#user-area');
+      if(!state.user){
+        a.innerHTML=DESKTOP_MODE
+          ?`<button class="primary" onclick="showSiteAuth()" style="padding:9px 18px;font-size:12px">Sign in</button>`
+          :`<button class="quiet-btn" onclick="showAuthModal()" style="font-size:12px">Log in</button>`;
+        return;
+      }
+      const cr=state.user.credits??state.user.uses_remaining??0;
+      const label=(state.user.display_name||state.user.email||'Account').trim();
+      const initials=label.split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase()||'C';
+      a.innerHTML=`<button class="avatar-btn" id="avatar-btn" aria-haspopup="menu" aria-expanded="false" title="${esc(label)}">${esc(initials)}</button>`;
+      if(!document.getElementById('profile-menu')){
+        const m=document.createElement('div');m.className='profile-menu';m.id='profile-menu';document.body.appendChild(m);
+      }
+      const m=$('#profile-menu');
+      const cloudLine=state.cloud&&state.cloud.linked
+        ?`<div class="pm-head"><strong>${esc(state.cloud.email||label)}</strong><small>${cr} credit${cr===1?'':'s'} · website account</small></div>`
+        :`<div class="pm-head"><strong>${esc(label)}</strong><small>${cr} credit${cr===1?'':'s'}</small></div>`;
+      m.innerHTML=cloudLine
+        +`<button type="button" id="pm-manage">Manage account</button>`
+        +`<button type="button" id="pm-logout">Log out</button>`;
+      $('#avatar-btn').addEventListener('click',e=>{e.stopPropagation();toggleProfileMenu();});
+      m.querySelector('#pm-manage').addEventListener('click',()=>{
+        hideProfileMenu();
+        if(state.cloud&&state.cloud.linked&&window.clpzOpenWebsite)window.clpzOpenWebsite('/account');
+        else if(DESKTOP_MODE)showSiteAuth();else showAuthModal();
+      });
+      m.querySelector('#pm-logout').addEventListener('click',()=>{hideProfileMenu();logoutUser();});
+    }
+    function toggleProfileMenu(){
+      const m=$('#profile-menu'),b=$('#avatar-btn');if(!m||!b)return;
+      if(m.classList.contains('show')){hideProfileMenu();return;}
+      const r=b.getBoundingClientRect();
+      m.style.top=(r.bottom+10)+'px';m.style.right=Math.max(12,window.innerWidth-r.right)+'px';m.style.left='auto';
+      m.classList.add('show');b.setAttribute('aria-expanded','true');
+    }
+    function hideProfileMenu(){const m=$('#profile-menu');if(m)m.classList.remove('show');const b=$('#avatar-btn');if(b)b.setAttribute('aria-expanded','false');}
+    document.addEventListener('click',e=>{if(!e.target.closest('#profile-menu')&&!e.target.closest('#avatar-btn'))hideProfileMenu();});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')hideProfileMenu();});
+    window.clpzOpenWebsite=function(path){try{window.open(WEBSITE+(path||'/'),'_blank','noopener');}catch(_){location.href=WEBSITE+(path||'/');}};
     function showAuthModal(){state.authMode='signup';updateAuthUI();$('#auth-modal').classList.add('show');}
     function hideAuthModal(){$('#auth-modal').classList.remove('show');}
     function updateAuthUI(){const l=state.authMode==='login';$('#auth-title').textContent=l?'Welcome back':'Create account';$('#auth-subtitle').textContent=l?'Log in to continue forging clips.':'Create an account — your first clip credit is free.';$('#auth-submit').textContent=l?'Log in':'Create account';$('#auth-toggle').textContent=l?"Don't have an account? Sign up":'Already have an account? Log in';$('#auth-name-row').style.display=l?'none':'';$('#auth-error').classList.remove('show');}
@@ -703,13 +967,19 @@
     }
     async function logoutUser(){
       try{await api('/api/auth/logout',{method:'POST'});}catch(e){}
-      state.user=null;renderUserBadge();toast('Logged out.');
+      if(DESKTOP_MODE){try{await api('/api/cloud/signout',{method:'POST'});}catch(e){}state.cloud=null;}
+      state.user=null;renderUserBadge();
+      if(DESKTOP_MODE)showSiteAuth();
+      toast('Logged out.');
     }
     async function refreshCloudAccount(){
       try{const data=await api('/api/cloud/account');
-        $('#cloud-status').textContent=`Connected. Cloud credits: ${data.credits}. Subscription: ${data.subscription?.status||'none'}. Entitlements: ${(data.entitlements||[]).map(e=>e.feature).join(', ')||'none'}.`;
-        $('#cloud-signout').hidden=false;
-      }catch(_){$('#cloud-status').textContent='No active cloud account, or the cloud service is unavailable.';$('#cloud-signout').hidden=true;}
+        state.cloud={linked:true,email:state.user?.email||'',credits:data.credits};
+        const st=$('#cloud-status');
+        if(st)st.textContent=`Connected. Cloud credits: ${data.credits}. Subscription: ${data.subscription?.status||'none'}.`;
+        const so=$('#cloud-signout');if(so)so.hidden=false;
+      }catch(_){state.cloud={linked:false};}
+      if(state.user)renderUserBadge();
     }
     $('#cloud-toggle').addEventListener('click',()=>{$('#cloud-modal').classList.add('show');refreshCloudAccount();});
     $('#cloud-close').addEventListener('click',()=>$('#cloud-modal').classList.remove('show'));
@@ -724,6 +994,57 @@
         $('#cloud-code').value='';$('#cloud-link-steps').hidden=true;await refreshCloudAccount();
       }catch(error){$('#cloud-status').textContent=error.message;}
     });
+    // ── Website auth handoff (desktop): no local login form, ever ──
+    let _handoffState=null;
+    async function showSiteAuth(){
+      $('#siteauth-error').classList.remove('show');
+      $('#siteauth-status').textContent='';
+      $('#siteauth-continue').disabled=false;
+      $('#siteauth-continue').textContent='Continue in browser';
+      $('#siteauth-modal').classList.add('show');
+    }
+    async function beginWebsiteSignIn(){
+      const b=$('#siteauth-continue'),st=$('#siteauth-status'),er=$('#siteauth-error');
+      er.classList.remove('show');
+      try{
+        b.disabled=true;b.textContent='Opening browser…';
+        st.textContent='Preparing secure sign-in…';
+        // The desktop session mints the binding state itself; the website
+        // never learns this machine's port and the one-time code it issues
+        // is worthless without the matching local state.
+        const stateValue=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2))+(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2));
+        await api('/api/auth/device-link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:stateValue})});
+        _handoffState=stateValue;
+        const url=WEBSITE+'/account?desktop_link='+encodeURIComponent(stateValue);
+        st.textContent='Finish signing in on the CLPZ website — this app will continue automatically.';
+        try{window.open(url,'_blank','noopener');}catch(_){location.href=url;}
+        pollWebsiteHandoff();
+      }catch(e){
+        b.disabled=false;b.textContent='Continue in browser';
+        er.textContent=e.message||'Could not start sign-in.';er.classList.add('show');
+      }
+    }
+    let _handoffPoll=null;
+    function pollWebsiteHandoff(){
+      clearInterval(_handoffPoll);
+      let tries=0;
+      _handoffPoll=setInterval(async()=>{
+        tries++;
+        try{const r=await api('/api/auth/me');
+          if(r&&r.user){
+            clearInterval(_handoffPoll);_handoffPoll=null;
+            state.user=r.user;
+            try{const c=await api('/api/credits/balance');state.user.credits=c.balance;state.costPerForge=c.cost_per_forge;}catch(_){}
+            $('#siteauth-modal').classList.remove('show');
+            renderUserBadge();updateDashboard();
+            toast(`Welcome${state.user.display_name?', '+state.user.display_name:''}!`);
+            refreshCloudAccount();
+          }
+        }catch(_){}
+        if(tries>600){clearInterval(_handoffPoll);_handoffPoll=null;}
+      },2000);
+    }
+    $('#siteauth-continue').addEventListener('click',beginWebsiteSignIn);
     $('#cloud-signout').addEventListener('click',async()=>{
       try{await api('/api/cloud/signout',{method:'POST'});$('#cloud-status').textContent='Cloud account disconnected.';$('#cloud-signout').hidden=true;}
       catch(error){$('#cloud-status').textContent=error.message;}
@@ -737,7 +1058,7 @@
     function startTimer(j){stopTimer();$('#timer').className='timer';state.timerStartedAt=j?.started_at||(Date.now()/1000);updateTimer();state.timerTick=setInterval(updateTimer,1000);}
 
     // ── Navigation ──
-    function showView(n){clearInterval(state.poll);state.poll=null;stopTimer();$$('.view').forEach(v=>v.classList.remove('active'));const v=$(`#view-${n}`);if(v)v.classList.add('active');$$('.nav button,.rail button').forEach(b=>b.classList.toggle('active',b.dataset.nav===n));$('#topbar').style.display='';$('#editor').classList.remove('show');document.title='CLPZ — '+({dashboard:'Studio',projects:'Projects',templates:'Caption styles',settings:'Settings',clips:'Your clips',processing:'Creating clips'}[n]||'Studio');if(n==='dashboard')updateDashboard();if(n==='projects')loadProjects();if(n==='templates')renderTemplates();if(n==='settings')loadDiagnostics();window.scrollTo({top:0,behavior:'smooth'});}
+    function showView(n){clearInterval(state.poll);state.poll=null;stopTimer();$$('.view').forEach(v=>v.classList.remove('active'));const v=$(`#view-${n}`);if(v)v.classList.add('active');$$('.nav button,.rail button').forEach(b=>b.classList.toggle('active',b.dataset.nav===n));$('#topbar').style.display='';$('#editor').classList.remove('show');document.title='CLPZ — '+({dashboard:'Studio',projects:'Projects',templates:'Caption styles',settings:'Settings',clips:'Your clips',processing:'Creating clips'}[n]||'Studio');if(n==='dashboard')updateDashboard();if(n==='projects')loadProjects();if(n==='templates')renderTemplates();if(n==='settings')loadSettings();window.scrollTo({top:0,behavior:'smooth'});}
 
     // ── Templates (caption presets) ──
     const CAP_PRESETS=[
@@ -749,11 +1070,27 @@
       {id:'creator',name:'Creator',desc:'Big centered social-ready captions'},
       {id:'boxed',name:'Boxed',desc:'Backed plate for busy footage'},
     ];
+    function tplPreview(pid){
+      const demo='<div class="tpl-demo"><div class="tpl-scene"></div>';
+      const cap=(html,cls)=>demo+`<div class="tpl-cap ${cls||''}">${html}</div></div>`;
+      switch(pid){
+        case 'bold': return cap('THIS <b>CHANGED</b><br>EVERYTHING','tpl-bold');
+        case 'minimal': return cap('this changed everything','tpl-minimal');
+        case 'subtitle': return cap('this changed everything','tpl-subtitle');
+        case 'highlight': return cap('this <b>changed</b> everything','tpl-highlight');
+        case 'creator': return cap('THIS <b>CHANGED</b><br>EVERYTHING','tpl-creator');
+        case 'boxed': return cap('THIS <b>CHANGED</b> EVERYTHING','tpl-boxed');
+        default: return cap('This <b>changed</b> everything','tpl-clean');
+      }
+    }
     function renderTemplates(){
       const g=$('#template-grid');if(!g)return;
       let saved={};try{saved=JSON.parse(localStorage.getItem('clpz.defaultCapCfg')||'{}');}catch(_){}
-      g.innerHTML=CAP_PRESETS.map(p=>`<button class="setting template-card ${saved.preset===p.id?'good':''}" data-preset="${p.id}" style="text-align:left;cursor:pointer"><small>${p.name}${saved.preset===p.id?' · default':''}</small><strong style="white-space:normal;overflow:visible;text-transform:none;font-size:12px;color:var(--muted);margin-top:6px">${p.desc}</strong></button>`).join('');
-      $$('.template-card',g).forEach(b=>b.addEventListener('click',()=>{localStorage.setItem('clpz.defaultCapCfg',JSON.stringify({preset:b.dataset.preset,enabled:true}));renderTemplates();toast(`${b.querySelector('small').textContent.split(' ·')[0]} is now your default caption style.`);}));
+      g.innerHTML=CAP_PRESETS.map(p=>`<button class="setting template-card ${saved.preset===p.id?'selected':''}" data-preset="${p.id}" style="text-align:left;cursor:pointer;padding:0;overflow:hidden">
+        ${tplPreview(p.id)}
+        <div style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center"><small style="margin:0">${p.name}</small><span class="tpl-check">${saved.preset===p.id?'✓ Default':''}</span></div>
+      </button>`).join('');
+      $$('.template-card',g).forEach(b=>b.addEventListener('click',()=>{localStorage.setItem('clpz.defaultCapCfg',JSON.stringify({preset:b.dataset.preset,enabled:true}));renderTemplates();toast(`${b.querySelector('small').textContent} is now your default caption style.`);}));
     }
 
     // ── Theme toggle (light is secondary; dark is the product default) ──
@@ -765,9 +1102,9 @@
     async function updateDashboard(){
       // Greeting
       // Credits
-      try{const c=await api('/api/credits/balance');$('#stat-credits').textContent=c.balance;$('#stat-cost').textContent=c.cost_per_forge;if(state.user)state.user.credits=c.balance;}catch(_){}
+      try{const c=await api('/api/credits/balance');if(state.user){state.user.credits=c.balance;state.costPerForge=c.cost_per_forge;}renderUserBadge();}catch(_){}
       // Projects & clips (task 19: paginated lightweight summaries)
-      try{const resp=await api('/api/jobs?page=1&per_page=100');const jobs=resp.projects||resp;state.projects=jobs.map(s=>({...s,_summary:true}));const done=jobs.filter(j=>j.stage==='done');const clipCount=done.reduce((n,j)=>n+(j.clip_count||0),0);$('#stat-projects').textContent=done.length;$('#stat-clips').textContent=clipCount;
+      try{const resp=await api('/api/jobs?page=1&per_page=100');const jobs=resp.projects||resp;state.projects=jobs.map(s=>({...s,_summary:true}));const done=jobs.filter(j=>j.stage==='done');const clipCount=done.reduce((n,j)=>n+(j.clip_count||0),0);$('#home-below').style.display=(recent.length||allClipsLater(jobs))?'':'none';
         // Recent projects (last 3)
         // Recent projects (last 3) — summaries carry clip_count, no clip arrays
         const recent=jobs.slice(0,3);const pg=$('#dash-projects');
@@ -776,8 +1113,11 @@
         const allClips=done.flatMap(j=>(j.clips||[]).filter(c=>c.status==='done').map(c=>({...c,_job:j}))).slice(0,4);
         const cg=$('#dash-clips');
         if(allClips.length){cg.innerHTML=allClips.map((clip,i)=>{const dur=durationOf(clip);const thumb=clip.thumbnail_url?`<img src="${esc(clip.thumbnail_url)}" alt="Clip" loading="lazy">`:'';return`<article class="clip-card" style="animation:appear .3s ${i*40}ms both"><button class="clip-media" type="button" data-preview="${clip._job.id}:${clip.index}">${thumb}<span class="clip-overlay"></span><span class="pill gold score">9:16</span><span class="media-meta"><span>9:16</span><span>${dur===null?'—':formatTime(dur)}</span></span></button><div class="clip-info"><div class="clip-title">${esc(clip.title||`Clip ${clip.index+1}`)}</div><div class="clip-time">${formatTime(clip.start)} — ${formatTime(clip.end)}</div><div class="clip-actions"><button class="edit" type="button" data-edit="${clip._job.id}:${clip.index}">Edit</button><a class="download" href="${esc(clip.download_url)}">↓ Download</a></div></div></article>`;}).join('');$$('[data-preview]',cg).forEach(b=>b.addEventListener('click',()=>{const[jid,idx]=b.dataset.preview.split(':');const j=state.projects.find(p=>p.id===jid);if(j){state.job=j;state.jobId=jid;openModal(Number(idx));}}));$$('[data-edit]',cg).forEach(b=>b.addEventListener('click',()=>{const[jid,idx]=b.dataset.edit.split(':');const j=state.projects.find(p=>p.id===jid);if(j){state.job=j;state.jobId=jid;openEditor(Number(idx));}}));$('#dash-clips-empty').style.display='none';cg.style.display='';}else{$('#dash-clips-empty').style.display='';cg.style.display='none';}
-      }catch(e){console.warn(e);}
+        const newest=allClips[0];
+        if(newest&&document.querySelector('#view-dashboard').classList.contains('active'))showPhoneClip(newest);else showPhoneDemo();
+      }catch(e){console.warn(e);showPhoneDemo();}
     }
+    function allClipsLater(jobs){return jobs.some(j=>j.clip_count>0);}
 
     // ── Processing ──
     function currentStage(j){return stageAliases[j?.stage]||j?.stage||'downloading';}
@@ -791,8 +1131,8 @@
     function newIdemKey(){return (crypto.randomUUID?crypto.randomUUID():('idem-'+Date.now()+'-'+Math.random().toString(36).slice(2)));}
     async function forgeUrl(){const url=$('#url').value.trim();clearError();if(!url)return showError('Paste a YouTube URL or choose a local video.');try{$('#forge-url').disabled=true;// Task 09: keep ONE stable key per logical submission (across retries of
       // the SAME request) until it resolves; a resolved request clears it.
-      if(!state.forgeKey)state.forgeKey=newIdemKey();const r=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,max_clips:5,idempotency_key:state.forgeKey})});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-url').disabled=false;}}
-    async function forgeFile(){if(!state.file)return;clearError();try{$('#forge-file').disabled=true;$('#forge-file').textContent='Uploading…';state.job={id:null,stage:'queued',progress:0};$('#process-title').textContent='Uploading local video';$('#process-id').textContent='Sending source directly to CLPZ';showView('processing');const b=new FormData();b.append('file',state.file);b.append('max_clips','5');b.append('idempotency_key',state.forgeKey||(state.forgeKey=newIdemKey()));const r=await api('/api/jobs/upload',{method:'POST',body:b});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){showView('dashboard');if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-file').disabled=false;$('#forge-file').textContent='Create clips';}}
+      if(!state.forgeKey)state.forgeKey=newIdemKey();const r=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,max_clips:5,idempotency_key:state.forgeKey,captions_enabled:capDefaultOn()})});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){DESKTOP_MODE?showSiteAuth():showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-url').disabled=false;}}
+    async function forgeFile(){if(!state.file)return;clearError();try{$('#forge-file').disabled=true;$('#forge-file').textContent='Uploading…';state.job={id:null,stage:'queued',progress:0};$('#process-title').textContent='Uploading local video';$('#process-id').textContent='Sending source directly to CLPZ';showView('processing');const b=new FormData();b.append('file',state.file);b.append('max_clips','5');b.append('idempotency_key',state.forgeKey||(state.forgeKey=newIdemKey()));b.append('captions_enabled',String(capDefaultOn()));const r=await api('/api/jobs/upload',{method:'POST',body:b});if(r.credits_remaining!=null&&state.user){state.user.credits=r.credits_remaining;renderUserBadge();}beginPolling(r.job_id);}catch(e){showView('dashboard');if(e.status===409||e.message.includes('already used'))state.forgeKey=null;if(e.status===401||e.message.includes('Sign in')){DESKTOP_MODE?showSiteAuth():showAuthModal();showError('Sign in to create clips — your first credit is free.');}else{if(e.message.includes('Not enough credits'))showPaywall();showError(e.message);}}finally{$('#forge-file').disabled=false;$('#forge-file').textContent='Create clips';}}
     function setFile(f){if(!f)return;state.file=f;state.forgeKey=null;$('#file-name').textContent=f.name;$('#file-size').textContent=`${fileSize(f.size)} · video ready`;$('#selected-file').classList.add('show');$('#upload-box').style.display='none';clearError();}    // Task 09: a NEW file is a NEW logical submission → reset the key.
     function clearFile(){state.file=null;state.forgeKey=null;$('#file').value='';$('#selected-file').classList.remove('show');$('#upload-box').style.display='block';}
 
@@ -823,7 +1163,78 @@
     async function loadProjects(){try{const resp=await api('/api/jobs?page=1&per_page=100');const p=resp.projects||resp;state.projects=p.map(s=>({...s,_summary:true}));const c=$('#project-grid');c.innerHTML=p.map(j=>{const n=j.clip_count??0;const t=j.title||(j.input_type==='upload'?'Uploaded video':'YouTube video');return`<div class="project" style="display:flex;align-items:stretch"><button class="project" type="button" data-project="${esc(j.id)}" style="flex:1"><div class="project-visual"><span>✂</span><small>${n} clip${n===1?'':'s'}</small></div><div class="project-body"><div><strong>${esc(t)}</strong><small>${esc(formatDate(j.created_at))}</small></div><span>›</span></div></button><button class="quiet-btn" type="button" data-del="${esc(j.id)}" title="Delete project (working files only)" aria-label="Delete project" style="padding:0 10px">🗑</button></div>`;}).join('');$('#projects-empty').style.display=p.length?'none':'flex';$$('[data-project]',c).forEach(b=>b.addEventListener('click',async()=>{const s=state.projects.find(x=>x.id===b.dataset.project);if(s){try{const full=await api(`/api/jobs/${s.id}`);const j=_job_payload_shim(full);state.projects=state.projects.map(x=>x.id===s.id?{...x,...j,_summary:false}:x);renderClips(j);showView('clips');}catch(e){toast('Could not open project.');}}}));$$('[data-del]',c).forEach(b=>b.addEventListener('click',async()=>{const id=b.dataset.del;if(!confirm('Delete this project? Working files are removed; clips you exported to your Videos folder and external sources are NOT deleted.'))return;try{await api(`/api/jobs/${id}`,{method:'DELETE'});toast('Project deleted.');await loadProjects();}catch(e){toast(e.message||'Delete failed.');}}));}catch(e){console.warn(e);toast('Could not load saved projects.');}}
 
     // ── Settings ──
-    async function loadDiagnostics(){const c=$('#diagnostics');c.innerHTML='<div class="setting"><small>Diagnostics</small><strong>Loading…</strong></div>';try{const d=await api('/api/diagnostics');const f=[['FFmpeg',d.ffmpeg],['ffprobe',d.ffprobe],['yt-dlp',d['yt-dlp']],['Whisper',d.whisper],['RAM',d.ram_total_gb?`${d.ram_available_gb}/${d.ram_total_gb} GB (${d.ram_percent}%)`:d.ram],['Disk free',d.disk_free_gb?`${d.disk_free_gb} GB`:d.disk],['CPU cores',d.cpu_count],['Editor',d.editor]];c.innerHTML=f.map(([l,v])=>`<div class="setting ${(v==='found'||v==='available'||String(v).startsWith('v'))?'good':v==='missing'?'bad':''}"><small>${esc(l)}</small><strong>${esc(v??'Unavailable')}</strong></div>`).join('');}catch(e){c.innerHTML=`<div class="setting bad"><small>Diagnostics</small><strong>${esc(e.message)}</strong></div>`;}}
+    async function loadSettings(){
+      // Account
+      const acct=$('#settings-account');
+      if(state.user){
+        acct.innerHTML=`<div class="setting"><small>Signed in as</small><strong>${esc(state.user.display_name||state.user.email)}</strong></div>
+        <div class="setting"><small>Credits</small><strong>${esc(String(state.user.credits??'—'))}</strong></div>
+        <div class="setting"><small>Manage account</small><strong><a href="#" id="open-account-website" style="color:var(--accent)">Open website account</a></strong></div>`;
+        $('#open-account-website').addEventListener('click',e=>{e.preventDefault();window.clpzOpenWebsite&&window.clpzOpenWebsite('/account');});
+      }else{
+        acct.innerHTML=`<div class="setting"><small>Account</small><strong>Not signed in</strong></div>`;
+      }
+      // Captions
+      const capd=$('#settings-captions');
+      capd.innerHTML=`
+        <div class="setting"><small>Captions</small><strong>${capDefaultOn()?'On':'Off'}</strong></div>
+        <div class="setting"><small>Default style</small><strong>${esc((JSON.parse(localStorage.getItem('clpz.defaultCapCfg')||'{}').preset)||'Clean')}</strong></div>`;
+      // Output
+      const out=$('#settings-output');
+      try{const d=await api('/api/diagnostics');out.innerHTML=`<div class="setting"><small>Output folder</small><strong>${esc(d.output_dir||'Videos folder')}</strong></div>`;}
+      catch(_){out.innerHTML=`<div class="setting"><small>Output folder</small><strong>Your Videos folder</strong></div>`;}
+    }
+    async function loadDiagnostics(){
+      const btn=$('#show-diagnostics'),grid=$('#diagnostics');
+      if(!btn||!grid)return;
+      if(grid.style.display!=='none'){grid.style.display='none';btn.textContent='Show diagnostics';return;}
+      btn.disabled=true;btn.textContent='Loading…';
+      try{
+        const d=await api('/api/diagnostics');
+        const items=[
+          ['FFmpeg',d.ffmpeg],['FFprobe',d.ffprobe],['yt-dlp',d.yt_dlp||d['yt-dlp']],
+          ['Whisper',d.whisper],['Memory',d.ram_total_gb?`${d.ram_available_gb} / ${d.ram_total_gb} GB free`:'—'],
+          ['Disk free',d.disk_free_gb!=null?`${d.disk_free_gb} GB`:'—'],
+          ['CPU cores',d.cpu_count],['Output folder',d.output_dir],
+        ].filter(([k,v]) => v !== undefined && v !== null && String(v).length > 0);
+        grid.innerHTML=items.map(([k,v])=>`<div class="setting"><small>${esc(k)}</small><strong>${esc(String(v??'—'))}</strong></div>`).join('');
+        grid.style.display='';btn.textContent='Hide diagnostics';
+      }catch(e){toast(e.message||'Could not load diagnostics.');}
+      finally{btn.disabled=false;}
+    }
+    $('#show-diagnostics').addEventListener('click',loadDiagnostics);
+
+    // ── URL popover ──
+    function openUrlPop(){$('#url-popover').classList.add('show');setTimeout(()=>$('#url').focus(),40);}
+    function closeUrlPop(){$('#url-popover').classList.remove('show');}
+    $('#open-url-pop').addEventListener('click',openUrlPop);
+    $('#url-cancel').addEventListener('click',closeUrlPop);
+    $('#url-popover').addEventListener('click',e=>{if(e.target===$('#url-popover'))closeUrlPop();});
+    const _origForgeUrl=forgeUrl;
+    forgeUrl=async function(){await _origForgeUrl();closeUrlPop();};
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#url-popover').classList.contains('show'))closeUrlPop();});
+
+    // ── Captions On/Off (persisted; sent with the next job) ──
+    function capDefaultOn(){try{return JSON.parse(localStorage.getItem('clpz.captionsOn')||'true')!==false;}catch(_){return true;}}
+    function setCaptionsOn(on){localStorage.setItem('clpz.captionsOn',JSON.stringify(on));syncCapToggle();}
+    function syncCapToggle(){$('#cap-on').classList.toggle('on',capDefaultOn());$('#cap-off').classList.toggle('on',!capDefaultOn());}
+    $('#cap-on').addEventListener('click',()=>setCaptionsOn(true));
+    $('#cap-off').addEventListener('click',()=>setCaptionsOn(false));
+    syncCapToggle();
+
+    // ── Phone demo / real preview ──
+    function showPhoneDemo(){const v=$('#phone-video');v.pause();v.removeAttribute('src');v.load();v.style.display='none';$('#phone-demo').style.display='';$('#phone-time').textContent='00:12 / 00:45';$('#phone-track').style.width='28%';}
+    function showPhoneClip(clip){
+      const v=$('#phone-video');
+      if(!clip||!clip.download_url){showPhoneDemo();return;}
+      $('#phone-demo').style.display='none';
+      v.src=clip.download_url;v.style.display='';v.muted=true;v.loop=true;v.play().catch(()=>{});
+      const d=durationOf(clip);
+      $('#phone-time').textContent=`00:00 / ${d===null?'00:45':formatTime(d)}`;
+      v.ontimeupdate=()=>{if(!v.duration)return;$('#phone-track').style.width=Math.round(v.currentTime/v.duration*100)+'%';
+        $('#phone-time').textContent=`${formatTime(v.currentTime)} / ${formatTime(v.duration)}`;};
+    }
+    window.addEventListener('pagehide',()=>{const v=$('#phone-video');if(v)v.pause();});
 
     // ── Event listeners ──
     $$('[data-nav]').forEach(el=>el.addEventListener('click',e=>{e.preventDefault();showView(el.dataset.nav);}));
@@ -831,7 +1242,7 @@
     $('#file').addEventListener('change',e=>setFile(e.target.files[0]));$('#upload-box').addEventListener('click',()=>$('#file').click());$('#change-file').addEventListener('click',()=>$('#file').click());$('#remove-file').addEventListener('click',clearFile);$('#forge-file').addEventListener('click',forgeFile);
     ['dragenter','dragover'].forEach(t=>$('#upload-box').addEventListener(t,e=>{e.preventDefault();$('#upload-box').classList.add('drag');}));['dragleave','drop'].forEach(t=>$('#upload-box').addEventListener(t,e=>{e.preventDefault();$('#upload-box').classList.remove('drag');}));$('#upload-box').addEventListener('drop',e=>setFile(e.dataTransfer.files[0]));
     $('#cancel-job').addEventListener('click',async()=>{if(state.jobId){try{await api(`/api/jobs/${state.jobId}/cancel`,{method:'POST'});}catch(e){toast(e.message);}}showView('dashboard');});
-    $('#close-modal').addEventListener('click',closeModal);$('#clip-modal').addEventListener('click',e=>{if(e.target===$('#clip-modal'))closeModal();});$('#modal-save').addEventListener('click',saveModalClip);$('#close-editor').addEventListener('click',closeEditor);$('#refresh-diagnostics').addEventListener('click',loadDiagnostics);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+    $('#close-modal').addEventListener('click',closeModal);$('#clip-modal').addEventListener('click',e=>{if(e.target===$('#clip-modal'))closeModal();});$('#modal-save').addEventListener('click',saveModalClip);$('#close-editor').addEventListener('click',closeEditor);$('#refresh-diagnostics').addEventListener('click',async()=>{await loadSettings();const g=$('#diagnostics');if(g&&g.style.display!=='none'){g.style.display='none';const b=$('#show-diagnostics');if(b)b.textContent='Show diagnostics';await loadDiagnostics();}});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
     $$('.tool-btn').forEach(btn=>btn.addEventListener('click',()=>{$$('.tool-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');const t=btn.dataset.tool;['trim','captions','text','audio','speed'].forEach(x=>{const p=$(`#prop-${x}`);if(p)p.style.display=x===t?'':'none';});}));
     $('#trim-start').addEventListener('input',e=>{$('#trim-start-val').textContent=`${parseFloat(e.target.value).toFixed(1)}s`;});$('#trim-start').addEventListener('change',()=>{pushEditHistory();const te=state.editState.trim_end??parseFloat($('#trim-end').value);let ts=parseFloat($('#trim-start').value);if(te!=null&&ts>te-.1)ts=Math.max(0,te-.1);state.editState.trim_start=ts;$('#trim-start').value=ts;updateTrimUi();});
     $('#trim-end').addEventListener('input',e=>{$('#trim-end-val').textContent=`${parseFloat(e.target.value).toFixed(1)}s`;});$('#trim-end').addEventListener('change',()=>{pushEditHistory();const ts=state.editState.trim_start||0;let te=parseFloat($('#trim-end').value);if(te<ts+.1)te=Math.min(parseFloat($('#trim-end').max),ts+.1);state.editState.trim_end=te;$('#trim-end').value=te;updateTrimUi();});

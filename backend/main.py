@@ -515,6 +515,34 @@ def create_device_link(req: DeviceLinkRequest, user_id: str = Depends(get_curren
     return {"code": code, "expires_in": db.DEVICE_LINK_TTL_SECONDS}
 
 
+class WebsiteHandoffRequest(BaseModel):
+    """Complete a website sign-in on the desktop (one-time code, state-bound).
+
+    The desktop UI first mints the state itself via /api/auth/device-link
+    (authenticated), so the website never learns the desktop port and the
+    code can only be redeemed by the matching state — a phishing code from
+    another device/state is worthless here.
+    """
+
+    code: str = Field(min_length=16, max_length=128)
+    state: str = Field(min_length=16, max_length=128)
+
+
+@app.post("/api/auth/website-session")
+def website_session(req: WebsiteHandoffRequest, request: Request):
+    if auth_rl.is_rate_limited("devicelink:" + _cip(request)):
+        raise HTTPException(429, "Too many attempts. Please try again later.")
+    user_id = db.redeem_device_link_code(req.code, req.state)
+    if not user_id:
+        # Used, expired, wrong state, or unknown — never reveal which.
+        raise HTTPException(401, "This sign-in link is invalid or has expired.")
+    token = auth_mod.create_session(user_id)
+    resp = JSONResponse({"ok": True, "user_id": user_id})
+    resp.set_cookie("clpz_session", token, httponly=True, samesite="strict",
+                    secure=_cookie_secure(request), max_age=86400 * 7)
+    return resp
+
+
 @app.post("/api/auth/device-link/redeem")
 def redeem_device_link(req: DeviceRedeemRequest, request: Request):
     """Redeem code+state once; exchange for a normal session cookie.
@@ -697,6 +725,7 @@ class JobRequest(BaseModel):
     )
     auth_token: str = Field(default="")
     idempotency_key: str = Field(default="")
+    captions_enabled: bool = True
 
 
 def _job_payload(job: dict, backfill: bool = False) -> dict:
@@ -838,6 +867,7 @@ def create_job(req: JobRequest, request: Request):
         job_id, is_new, remaining = jobs.create_job_idempotent(
             url, req.max_clips, req.top_text,
             user_id=user_id, idempotency_key=idempotency_key,
+            captions_enabled=req.captions_enabled,
         )
     except jobs.IdempotencyConflict as e:
         raise HTTPException(409, str(e))
@@ -1025,6 +1055,7 @@ async def upload_job(
     max_clips: int = Form(config.MAX_CLIPS_DEFAULT),
     top_text: str = Form(""),
     idempotency_key: str = Form(""),
+    captions_enabled: bool = Form(True),
 ):
     if not file.filename:
         raise HTTPException(
@@ -1134,6 +1165,7 @@ async def upload_job(
                 user_id=user_id,
                 idempotency_key=idempotency_key,
                 content_fingerprint=content_fingerprint,
+                captions_enabled=captions_enabled,
             )
         except jobs.IdempotencyConflict as exc:
             raise HTTPException(409, str(exc)) from exc

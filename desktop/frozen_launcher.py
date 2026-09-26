@@ -220,6 +220,11 @@ def main() -> None:
     capability_token = secrets.token_urlsafe(32)
     env["CLPZ_CAPABILITY_TOKEN"] = capability_token
 
+    # Website is the authentication interface for the desktop app: the
+    # cloud-link handoff (Sign in -> Continue in browser) points at the
+    # production site. cloud_identity refuses to run without it.
+    env.setdefault("CLPZ_ACCOUNT_URL", "https://clpzit.vercel.app")
+
     proc = _spawn_server(base, port, env)
     # Shared holder: the watchdog transfers replacement ownership here and
     # close/finally tears down whatever handle is current (task 12).
@@ -235,9 +240,8 @@ def main() -> None:
 
         window = webview.create_window(
             title="CLPZ",
-            # Desktop workspace: local processing, no login required
-            # (same flow as the dev CLPZ.bat launcher). The capability token
-            # travels inside the served /app page, never in this URL.
+            # Desktop workspace (sign-in happens on the CLPZ website via
+            # the in-app "Continue in browser" handoff).
             url=f"http://127.0.0.1:{port}/app?desktop=1",
             width=1280,
             height=840,

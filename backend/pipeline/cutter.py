@@ -498,7 +498,7 @@ def render_clip(
     source: str,
     start: float,
     end: float,
-    ass_path: Path,
+    ass_path: Path | None,
     out_path: Path,
     plan: dict | None = None,
     job_id: str = "",
@@ -506,9 +506,12 @@ def render_clip(
     plan = plan or plan_layout(source, start, end)
     src_w, src_h = plan["src_w"], plan["src_h"]
     target_ratio = config.OUT_WIDTH / config.OUT_HEIGHT
-    ass_escaped = str(ass_path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
-    fonts_dir = config.CAPTION_FONTS_DIR.replace("\\", "/").replace(":", "\\:")
-    subs = f"subtitles=filename='{ass_escaped}':fontsdir='{fonts_dir}'"
+    if ass_path is not None:
+        ass_escaped = str(ass_path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        fonts_dir = config.CAPTION_FONTS_DIR.replace("\\", "/").replace(":", "\\:")
+        subs = f"subtitles=filename='{ass_escaped}':fontsdir='{fonts_dir}'"
+    else:
+        subs = None  # Captions Off: render without burned-in subtitles
     
     # Black bars
     bar_h = config.BLACK_BAR_HEIGHT
@@ -540,7 +543,7 @@ def render_clip(
             f"[scr]scale={config.OUT_WIDTH}:{scr_h}:flags=lanczos[scrp];"
             f"[bg][facep]overlay=0:0[t1];"
             f"[t1][scrp]overlay=0:{scr_y}[t2];"
-            f"[t2]{subs}[vout]"
+            f"[t2]{subs or ''}[vout]"
         )
         cmd = [
             _find_bin("ffmpeg"), "-y",
@@ -583,8 +586,9 @@ def render_clip(
         else:
             vf = f"{crop},scale={config.OUT_WIDTH}:{config.OUT_HEIGHT}:flags=lanczos"
 
-        # Add captions
-        vf += f",{subs}"
+        # Add captions (skipped entirely when captions are off)
+        if subs:
+            vf += f",{subs}"
 
         cmd = [
             _find_bin("ffmpeg"), "-y",

@@ -262,6 +262,7 @@ def create_job_idempotent(
     top_text: str,
     user_id: str | None,
     idempotency_key: str = "",
+    captions_enabled: bool = True,
 ) -> tuple[str | None, bool, int | None]:
     """Atomically dedupe-by-SCOPE+key, charge, create, and map a job.
 
@@ -276,7 +277,8 @@ def create_job_idempotent(
     ``job_id`` is None when the user has insufficient credits.
     """
     scope = idempotency_scope(user_id)
-    fingerprint = canonical_fingerprint("forge", url, str(max_clips), top_text)
+    fingerprint = canonical_fingerprint(
+        "forge", url, str(max_clips), top_text, "1" if captions_enabled else "0")
     with _job_create_lock:
         if idempotency_key:
             existing = db.get_job_id_for_idempotency(scope, idempotency_key)
@@ -315,7 +317,8 @@ def create_job_idempotent(
             raise
 
         try:
-            create_job(url, max_clips, top_text, user_id=user_id, job_id=job_id)
+            create_job(url, max_clips, top_text, user_id=user_id, job_id=job_id,
+                       captions_enabled=captions_enabled)
         except Exception:
             # A failed persist/thread start may occur after the debit commits.
             _rollback_failed_submission(job_id, user_id,
@@ -697,7 +700,7 @@ def _cleanup_old_jobs(max_age_hours: int = 24, keep_minimum: int = 3):
 
 
 def create_job(url: str, max_clips: int, top_text: str = "", user_id: str | None = None,
-               job_id: str | None = None) -> str:
+               job_id: str | None = None, captions_enabled: bool = True) -> str:
     job_id = job_id or uuid.uuid4().hex[:12]
     _cancel_events[job_id] = threading.Event()
 
@@ -714,6 +717,7 @@ def create_job(url: str, max_clips: int, top_text: str = "", user_id: str | None
             "max_clips": max_clips,
             "top_text": top_text,
             "user_id": user_id,
+            "captions_enabled": captions_enabled,
             "stage": "queued",
             "progress": 0.0,
             "video": None,
@@ -738,6 +742,7 @@ def create_upload_job_idempotent(
     user_id: str | None,
     idempotency_key: str = "",
     content_fingerprint: str = "",
+    captions_enabled: bool = True,
 ) -> tuple[str | None, bool, int | None]:
     """Upload equivalent of ``create_job_idempotent``: one scoped key = one job.
 
@@ -752,7 +757,8 @@ def create_upload_job_idempotent(
         raise ValueError(
             "content_fingerprint is required when creating an idempotent upload"
         )
-    options_fingerprint = canonical_fingerprint("upload", filename, str(max_clips), top_text)
+    options_fingerprint = canonical_fingerprint(
+        "upload", filename, str(max_clips), top_text, "1" if captions_enabled else "0")
     fingerprint = ("sha256:file:" + content_fingerprint + "|opts:" + options_fingerprint
                    if content_fingerprint else options_fingerprint)
     with _job_create_lock:
@@ -797,7 +803,7 @@ def create_upload_job_idempotent(
 
         try:
             create_upload_job(filename, max_clips, top_text, user_id=user_id,
-                              job_id=job_id)
+                              job_id=job_id, captions_enabled=captions_enabled)
         except Exception:
             _rollback_failed_submission(job_id, user_id,
                                         "Upload job creation failed — refund", idempotency_key)
@@ -814,7 +820,8 @@ def create_upload_job_idempotent(
 
 
 def create_upload_job(filename: str, max_clips: int, top_text: str = "",
-                      user_id: str | None = None, job_id: str | None = None) -> str:
+                      user_id: str | None = None, job_id: str | None = None,
+                      captions_enabled: bool = True) -> str:
     """Create a job for a locally uploaded video."""
     job_id = job_id or uuid.uuid4().hex[:12]
     _cancel_events[job_id] = threading.Event()
@@ -832,6 +839,7 @@ def create_upload_job(filename: str, max_clips: int, top_text: str = "",
             "max_clips": max_clips,
             "top_text": top_text,
             "user_id": user_id,
+            "captions_enabled": captions_enabled,
             "stage": "queued",
             "progress": 0.0,
             "video": None,
@@ -1306,14 +1314,21 @@ def _run_pipeline(job_id: str):
                     except (OSError, ValueError):
                         pass
 
-                ass_path = captions.build_ass(
-                    render_words, clip["start"], clip["end"],
-                    ass_path,
-                    margin_v=plan["margin_v"],
-                    top_text=job.get("top_text", ""),
-                    language=transcript.get("language"),
-                    style=job.get("caption_config"),
-                )
+                # Captions Off: transcribe + select as usual, but render a
+                # clean clip without burned-in subtitles (word timings and
+                # the transcript remain available for the editor).
+                burn_captions = job.get("captions_enabled", True)
+                if burn_captions:
+                    ass_path = captions.build_ass(
+                        render_words, clip["start"], clip["end"],
+                        ass_path,
+                        margin_v=plan["margin_v"],
+                        top_text=job.get("top_text", ""),
+                        language=transcript.get("language"),
+                        style=job.get("caption_config"),
+                    )
+                else:
+                    ass_path = None
 
                 cutter.render_clip(
                     video["path"], clip["start"], clip["end"],

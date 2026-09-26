@@ -356,6 +356,17 @@ def _migrate_v4_edit_versions(conn: sqlite3.Connection) -> None:
                          (json.dumps(versions), job_id))
 
 
+def _migrate_v6_captions_enabled(conn: sqlite3.Connection) -> None:
+    """Per-job Captions On/Off (v6).
+
+    False = transcribe as usual but skip burning captions into renders.
+    Transcription stays on: CLPZ needs the transcript to find moments.
+    """
+    cols = _columns(conn, "jobs")
+    if "captions_enabled" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN captions_enabled INTEGER NOT NULL DEFAULT 1")
+
+
 def _migrate_v5_caption_language(conn: sqlite3.Connection) -> None:
     """Caption customization + detected language columns on jobs (v5).
 
@@ -376,7 +387,11 @@ _MIGRATIONS: list = [
     _migrate_v3_scoped_idempotency,
     _migrate_v4_edit_versions,
     _migrate_v5_caption_language,
+    _migrate_v6_captions_enabled,
 ]
+
+
+
 
 
 def _init_schema(conn: sqlite3.Connection) -> None:
@@ -951,8 +966,9 @@ def save_job(job: dict) -> None:
             "INSERT INTO jobs (id, user_id, input_type, url, stage, progress, "
             "created_at, started_at, completed_at, failed_at, cancelled_at, "
             "max_clips, top_text, error, error_code, completed_stages, "
-            "video, clips, timings, edit_versions, language, caption_config) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "video, clips, timings, edit_versions, language, caption_config, "
+            "captions_enabled) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET "
             "user_id=excluded.user_id, stage=excluded.stage, progress=excluded.progress, "
             "started_at=excluded.started_at, completed_at=excluded.completed_at, "
@@ -961,7 +977,8 @@ def save_job(job: dict) -> None:
             "completed_stages=excluded.completed_stages, "
             "video=excluded.video, clips=excluded.clips, timings=excluded.timings, "
             "edit_versions=excluded.edit_versions, "
-            "language=excluded.language, caption_config=excluded.caption_config",
+            "language=excluded.language, caption_config=excluded.caption_config, "
+            "captions_enabled=excluded.captions_enabled",
             (
                 job.get("id"),
                 job.get("user_id"),
@@ -985,6 +1002,7 @@ def save_job(job: dict) -> None:
                 json.dumps(job.get("edit_versions", [])),
                 job.get("language", "") or "",
                 json.dumps(job.get("caption_config", {}) or {}),
+                1 if job.get("captions_enabled", True) else 0,
             ),
         )
         _safe_commit(conn)
@@ -1069,6 +1087,8 @@ def _row_to_job(row: sqlite3.Row) -> dict:
         "language": (row["language"] or "") if "language" in row.keys() else "",
         "caption_config": (json.loads(row["caption_config"]) if row["caption_config"] else {})
                           if "caption_config" in row.keys() else {},
+        "captions_enabled": bool(row["captions_enabled"])
+                            if "captions_enabled" in row.keys() else True,
     }
 
 
