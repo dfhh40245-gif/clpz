@@ -508,8 +508,12 @@ def _child_main():
         raise
     except BaseException as e:  # noqa: BLE001 — report everything to the parent
         try:
-            Path(args.err).write_text(
-                f"{type(e).__name__}: {e}", encoding="utf-8")
+            # Phase 5: RuntimeErrors from transcribe() are already
+            # customer-facing sentences — don't prefix them with the class
+            # name ("RuntimeError: No speech…"). Unexpected engine failures
+            # keep their "Class: detail" shape for the logs.
+            text = str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}"
+            Path(args.err).write_text(text, encoding="utf-8")
         except OSError:
             pass
         sys.exit(1)
@@ -663,6 +667,9 @@ def _supervised_transcribe(video_path, job_dir, job_id, progress_cb=None,
         _cleanup_paths(base, prefix)
         if not err_text:
             err_text = f"transcription child exited with code {proc.returncode}"
+        # Phase 5: don't stack the prefix when the child already wrote it.
+        if err_text.startswith("Transcription failed:"):
+            raise RuntimeError(err_text)
         raise RuntimeError(f"Transcription failed: {err_text}")
 
     try:

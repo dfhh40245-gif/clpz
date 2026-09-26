@@ -600,7 +600,56 @@ def test_qa26_valid_url_undownloadable_graceful(clean_server):
         "failed download did not refund the charge"
 
 
-# ── QA-23/24 transcription failure modes stay customer-readable ──────────
+# ── QA-27 error text never stutters (Phase 5 installed-build finding) ─────
+
+@pytest.fixture
+def iso_data(monkeypatch, tmp_path):
+    import config as _config
+    import database as _db
+    monkeypatch.setattr(_config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(_db, "_DB_PATH", tmp_path / "clpz.db")
+    monkeypatch.setattr(_db, "_conn", None)
+    return tmp_path
+
+
+def _make_min_job(data_dir, monkeypatch):
+    import jobs as _jobs
+    jid = uuid.uuid4().hex[:12]
+    d = data_dir / jid
+    d.mkdir(parents=True)
+    job = {"id": jid, "created_at": __import__("time").time(),
+           "started_at": None, "completed_at": None, "failed_at": None,
+           "cancelled_at": None, "input_type": "upload", "url": "",
+           "max_clips": 1, "top_text": "", "user_id": None, "stage": "queued",
+           "progress": 0.0,
+           "video": {"path": str(d / "source.mp4"), "title": "T", "duration": 4.0},
+           "clips": [], "error": None, "error_code": None, "timings": {},
+           "completed_stages": ["download"]}
+    with _jobs._lock:
+        _jobs.JOBS[jid] = job
+    _jobs._persist(job)
+    return jid
+
+
+@pytest.mark.parametrize("inner", [
+    "Transcription failed: inner engine detail",
+    "This video has no audio track — clips need audible speech.",
+])
+def test_qa27_job_error_prefix_not_doubled(iso_data, monkeypatch, inner):
+    """The supervised parent + jobs wrapper must not stack
+    'Transcription failed:' twice (observed on the installed build)."""
+    import jobs as _jobs
+    from pipeline import transcriber as _t
+
+    def boom(*a, **k):
+        raise RuntimeError(inner)
+
+    monkeypatch.setattr(_t, "transcribe_supervised", boom)
+    jid = _make_min_job(iso_data, monkeypatch)
+    _jobs._run_pipeline(jid)
+    err = (_jobs.get_job(jid) or {}).get("error") or ""
+    assert err.count("Transcription failed") == 1, f"stuttered: {err[:200]}"
+    assert "RuntimeError:" not in err, f"class leaf leaked: {err[:200]}"
 
 def _write_media(tmp_path, name, with_audio):
     ffmpeg = _bin("ffmpeg")

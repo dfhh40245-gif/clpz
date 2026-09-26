@@ -1,6 +1,53 @@
-# CLPZ Session Handoff — 2026-09-26 (update 10: PHASE 4 — security hardening)
+# CLPZ Session Handoff — 2026-09-26 (update 11: PHASE 5 — packaging verified locally)
 
-## THIS SESSION (update 10) — PHASE 4: 19 executed boundary probes, 2 hardening fixes
+## THIS SESSION (update 11) — PHASE 5: full local build + installer + installed-build E2E
+- `build_windows.py --skip-ui` (React dist verified fresher than src):
+  PyInstaller server + launcher exes, models bundled, tools smoke-OK
+  (ffmpeg/ffprobe/yt-dlp/deno), secret audit CLEAN (85 files), manifest 359
+  files hashed → `packaging/out/CLPZ`.
+- ISCC 6.7.3 compiled `CLPZ-Setup-Windows-x64.exe` (**287,868,766 bytes,
+  sha256 `6cf0d09b…beed688b`**).
+- Silent install (`/VERYSILENT /CURRENTUSER`) → install dir contains ONLY
+  CLPZ.exe, bin/, clpz_server/, frontend/, frontend-app-dist/, models/,
+  unins/ (no dev files); bin has all 4 tools incl. deno.
+- Installed-build E2E (frozen server): /app 200 new UI + capability meta +
+  **0 `refresh-diagnostics` refs (P0 fix shipped)**; /api/auth/me → 401;
+  languages → 18; signup → 200, balance 1; upload → 200 charged to 0;
+  no-audio clip → terminal error with the FRIENDLY Phase-3 message —
+  proving the transcriber fix is in the frozen binary.
+- CloseMainWindow → CLPZ.exe + clpz_server.exe + ffmpeg.exe ALL gone.
+
+### 5.1 Release-process defect FOUND + FIXED: stale installer hash in manifest
+`write_release_manifest()` runs BEFORE ISCC, so the manifest's installer
+entry described the PREVIOUS build (288,045,059 B / `c1a14f11…`) — the
+stranger-test (download sha256 vs manifest) would fail. New
+`build_windows.py --finalize` re-hashes the fresh installer into
+`release-manifest.json` + `RELEASE_SHA256.txt` (executed; hashes now match).
+Release recipe is now: build → ISCC → `--finalize` → upload → verify.
+
+### 5.2 Installed-build finding FIXED: triple-stutter error text
+Frozen E2E showed `Transcription failed: Transcription failed: RuntimeError:
+This video has no audio…` (child class-prefix + parent wrap + jobs wrap).
+Fixed at all 3 layers: child writes bare message for RuntimeError (unexpected
+errors keep `Class: detail`); parent + jobs wrappers reuse an existing
+`Transcription failed:` prefix instead of stacking. Locked by QA-27
+(prefix-count + class-leaf assertions, in-process `_run_pipeline`). Retest:
+QA-27 green; resume + frozen_child_routing 17 passed.
+
+### 5.3 EXTERNALLY BLOCKED (owner authorization required — build is ready)
+Uploading `packaging/out/CLPZ-Setup-Windows-x64.exe` to the public
+`clpz-downloads` release + public stranger-test download replace the artifact
+strangers install. That publish step needs the owner's token/approval and is
+NOT done unilaterally. Ready when approved: installer + finalized manifest
+with matching sha256 (`6cf0d09b…beed688b`, 287,868,766 B).
+
+### Roadmap
+Phase 5 DONE (all locally achievable). Next: Phase 6 — DodoPayments engineering.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 10) — PHASE 4: 19 executed boundary probes, 2 hardening fixes
 New `backend/tests/test_phase4_security.py` (**19 passed**): capability-gate
 logic in production mode, untrusted-Host 421, cross-origin POST rejection,
 malformed/traversal job-ids → 404, clip-index OOB → 404, admin endpoints

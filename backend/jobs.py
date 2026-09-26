@@ -1210,6 +1210,11 @@ def _run_pipeline(job_id: str):
                     # transcription result so captions pick the right script.
                     detected_language = raw_transcript.get("language")
             except Exception as e:
+                # Phase 5: the supervised parent already prefixes engine
+                # failures — don't stack "Transcription failed:" twice.
+                msg = str(e)
+                if msg.startswith("Transcription failed:"):
+                    raise RuntimeError(msg) from e
                 raise RuntimeError(f"Transcription failed: {e}") from e
         _mark_complete("transcribe")
 

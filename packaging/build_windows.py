@@ -314,13 +314,49 @@ def write_release_manifest() -> None:
     print(f"Manifest written: {len(manifest['files'])} files hashed")
 
 
+def finalize_installer_hash() -> None:
+    """Re-hash the freshly compiled installer into release-manifest.json +
+    RELEASE_SHA256.txt (Phase 5 fix).
+
+    The main build writes the manifest BEFORE ISCC compiles the new setup
+    exe, so without this step the manifest's installer entry describes the
+    PREVIOUS build — and the stranger-test verification (download sha256 vs
+    manifest) fails against a stale hash.
+    """
+    out_dir = ROOT / "packaging" / "out"
+    installer = out_dir / "CLPZ-Setup-Windows-x64.exe"
+    if not installer.exists():
+        print("FINALIZE FAILED: no installer at", installer)
+        raise SystemExit(1)
+    digest = _sha256(installer)
+    size = installer.stat().st_size
+    manifest_path = out_dir / "release-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["installer"] = {"path": "CLPZ-Setup-Windows-x64.exe",
+                             "sha256": digest, "size": size}
+    manifest["built_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    sums_path = out_dir / "RELEASE_SHA256.txt"
+    lines = [ln for ln in sums_path.read_text(encoding="utf-8").splitlines()
+             if not ln.endswith("CLPZ-Setup-Windows-x64.exe")]
+    lines.append(f"{digest}  CLPZ-Setup-Windows-x64.exe")
+    sums_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Finalized installer hash: {digest} ({size} bytes)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-build", action="store_true", help="reuse existing PyInstaller output")
     ap.add_argument("--skip-models", action="store_true", help="do not bundle the whisper model")
     ap.add_argument("--skip-ui", action="store_true", help="do not rebuild the React UI (dist must exist)")
     ap.add_argument("--audit-only", action="store_true", help="only run the package audit")
+    ap.add_argument("--finalize", action="store_true",
+                    help="refresh the installer hash in the manifest after ISCC")
     args = ap.parse_args()
+
+    if args.finalize:
+        finalize_installer_hash()
+        raise SystemExit(0)
 
     if args.audit_only:
         # A missing/empty tree is a FAILURE, not a clean pass (task 13).
