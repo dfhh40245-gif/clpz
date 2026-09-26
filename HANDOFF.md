@@ -1,4 +1,50 @@
-# CLPZ Session Handoff — 2026-09-26 (update 5: deep audit + dashboard fix + repo cleanup)
+# CLPZ Session Handoff — 2026-09-26 (update 6: real creator phone hero + UI verification)
+
+## THIS SESSION (update 6) — replaced the idle CSS silhouette with a creator scene
+The biggest remaining visual gap (update 5b): the idle desktop phone hero was a flat
+CSS **silhouette** ("the dude disappeared"). Fixed in the canonical UI
+(`frontend/clpz.html`, `#phone-demo`).
+
+- **Asset audit first:** no usable creator photo/video exists in the repo — the only
+  non-logo images are `frontend-app/src/assets/hero.png` (abstract glass graphic, NOT a
+  person), logos, and `vite.svg`. Per policy, no copyrighted imagery was downloaded.
+- **Solution:** a hand-authored **inline SVG creator/podcast scene** (74 elements,
+  viewBox `0 0 1080 1920`, `preserveAspectRatio="xMidYMid slice"`) inside `#phone-demo`:
+  warm-amber key light + bokeh studio background, a centered person (head/hair/soft
+  low-contrast face, headphones, warm rim light), a boom condenser mic with pop filter
+  on the right, a vignette, and a subtle film-grain overlay. Existing sample caption
+  (`#phone-caption`) + progress bar (`#phone-bar`) sit on top. Ships inside the single
+  HTML file → no packaging/asset-allowlist change needed.
+- **Swap preserved:** `showPhoneClip()` still hides `#phone-demo` and plays the real
+  clip in `#phone-video`; `showPhoneDemo()` restores the scene. Verified live in the
+  browser (see below), so the demo never interferes with real playback.
+- **Runtime-verified in the in-app browser** (screenshots are impossible here —
+  `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`, no composited surface — but `evaluate_script`
+  runs): `#phone-demo` visible 193×426, SVG fills it (18 stops, 38 shapes), caption/bar
+  inside the phone, **no phone↔import overlap**, **no horizontal overflow**, and the
+  demo↔clip toggle works (demo `block`→`none`→`block`).
+- **Markup validated:** 0 duplicate IDs (149 ids), sections balanced 7/7, all 3 inline
+  SVGs parse as well-formed XML, `node --check` on the 56,820-char script OK. (The
+  `html.parser` "unmatched </stop>/<feGaussianBlur>" errors are its known inability to
+  read self-closing SVG child tags — false positives; the XML parse is the real check.)
+- Responsive tiers from update 4 are UNCHANGED (the SVG is absolutely positioned inside
+  the phone, so hero/import/footer/rail layout is untouched).
+
+**UI milestone — real-state audit (all in `frontend/clpz.html`, traced not just grepped):**
+- Home flow: IMPLEMENTED — "Import video" → native `#file` picker + drag/drop;
+  "Paste YouTube URL" → `.url-popover` modal (open/close/Enter wired). No text field over the phone.
+- Captions On/Off: IMPLEMENTED — `#cap-on`/`#cap-off` → `setCaptionsOn` → localStorage
+  `clpz.captionsOn` (default On); BOTH forge paths send it — `forgeUrl` JSON
+  `captions_enabled:capDefaultOn()`, `forgeFile` FormData `captions_enabled`.
+- Templates: IMPLEMENTED — 7 preset cards each render a visual 9:13 `.tpl-scene` preview
+  with distinct caption styling (clean/bold/minimal/subtitle/highlight/creator/boxed),
+  not text boxes; click sets the default preset.
+- Settings: IMPLEMENTED — Account / Captions / Output only; FFmpeg/whisper/RAM/etc.
+  behind a "Show diagnostics" toggle into a hidden `#diagnostics` grid.
+- Profile header: IMPLEMENTED — round amber `.avatar-btn` (initials) → `.profile-menu`
+  dropdown (email, credits, actions); no cramped inline "1 credit … Log out" text.
+- Website auth: IMPLEMENTED — desktop has no login form; mints `/api/auth/device-link`,
+  opens the website `?desktop_link=`, polls `/api/auth/me` (unchanged, not rewritten).
 
 ## THIS SESSION (update 5) — whole-codebase audit + dashboard crash fix + cleanup
 Read every layer end-to-end (backend, media pipeline, desktop shell, packaging,
