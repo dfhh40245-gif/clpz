@@ -38,6 +38,20 @@ Phases 3–6 DONE. All locally achievable work complete. Remaining: owner-gated
 publish (Phase 5 installer ready: sha256 `6cf0d09b…beed688b`) + Dodo sandbox
 acceptance above. Final full-suite validation below.
 
+## FINAL VALIDATION — full backend suite after all phases
+Foreground run `pytest tests -m "not slow"`: **421 passed, 2 skipped,
+9 deselected**, 2 failed — both classified, neither a regression:
+- `test_transcribe_deadline::test_worker_released_and_next_job_runs`: the
+  documented probabilistic saturation flake (Phase 2 §2.3) — passes 3/3
+  standalone and in-file.
+- `test_worker_bounds::test_transcriber_extraction_uses_proc_registry`: REAL
+  regression from my Phase 3 `_has_audio_stream` pre-check (rc!=0 treated as
+  "no audio", breaking the test's stubbed nonexistent-file contract). Fixed
+  as tri-state: only a SUCCESSFUL probe reporting zero audio streams raises
+  the friendly error; any inconclusive probe fails open to the engine. The
+  test passes UNMODIFIED; QA-23/24/27 + QA-16 retested green; full
+  `test_worker_bounds` file 23/23 green.
+
 ⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
 ⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
 

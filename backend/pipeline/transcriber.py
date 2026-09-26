@@ -134,12 +134,13 @@ def _find_bin(name: str) -> str:
 
 
 def _has_audio_stream(video_path: str, job_id: str = "") -> bool:
-    """True when ffprobe sees at least one audio stream.
+    """    True when ffprobe sees at least one audio stream.
 
     Phase 3 QA: a silent/no-audio-track upload reached faster-whisper's
     decoder and blew up inside its internals ("tuple index out of range"),
-    which surfaced to the customer verbatim. Fail OPEN (True) when the
-    probe itself errors — the engine remains the final judge.
+    which surfaced to the customer verbatim. Fail OPEN (True) whenever the
+    probe cannot positively confirm "zero audio streams" (missing file,
+    ffprobe error) — the engine remains the final judge in those cases.
     """
     try:
         r = proc_mod.run(
@@ -151,7 +152,9 @@ def _has_audio_stream(video_path: str, job_id: str = "") -> bool:
             ],
             timeout=30,
         )
-        return r.returncode == 0 and bool((r.stdout or "").strip())
+        if r.returncode != 0:
+            return True  # probe inconclusive: file missing or unreadable
+        return bool((r.stdout or "").strip())
     except Exception:
         return True
 
