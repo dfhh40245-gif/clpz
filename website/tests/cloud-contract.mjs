@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { digest, newSecret, validSecret, sameOriginPost } from "../lib/cloud-device.ts";
 import { readCloudAccount } from "../lib/cloud-account.ts";
+import { approveDesktopLogin } from "../lib/desktop-login.ts";
 
 test("device code/state use independent high-entropy values and fixed digests", () => {
   const code = newSecret(), state = newSecret();
@@ -41,6 +42,33 @@ test("desktop login claim/redeem share the hashed-state, burn-once contract", ()
   assert.ok(/^[a-f0-9]{64}$/.test(digest(state)));
 });
 
+function fakeApprovalDb(rows, fail = false) {
+  return { from(table) {
+    assert.equal(table, "desktop_login_links");
+    return { upsert(row, opts) {
+      assert.ok(/^[a-f0-9]{64}$/.test(row.state_hash));
+      assert.equal(opts.onConflict, "state_hash");
+      if (fail) return Promise.resolve({ error: { code: "down" } });
+      rows.push(row);
+      return Promise.resolve({ error: null });
+    } };
+  } };
+}
+
+test("desktop auto-claim approves shaped states, rejects the rest", async () => {
+  const rows = [];
+  const ok = await approveDesktopLogin(fakeApprovalDb(rows), newSecret(), "owner@example.com");
+  assert.deepEqual(ok, { ok: true });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].used_at, null);
+  assert.equal(rows[0].email, "owner@example.com");
+  for (const bad of ["short", "", "../..", "x".repeat(200)]) {
+    assert.deepEqual((await approveDesktopLogin(fakeApprovalDb([]), bad, "owner@example.com")).ok, false);
+  }
+  assert.deepEqual((await approveDesktopLogin(fakeApprovalDb([]), newSecret(), "no-email")).ok, false);
+  assert.deepEqual((await approveDesktopLogin(fakeApprovalDb(rows, true), newSecret(), "owner@example.com")).ok, false);
+});
+
 function fakeCloudDb(rows, fail = false) {
   return { from(table) {
     let owner;
@@ -54,7 +82,7 @@ function fakeCloudDb(rows, fail = false) {
   } };
 }
 
-test("cloud account reads only the authenticated user's current rows", async () => {
+test("account reads only the authenticated user's current rows", async () => {
   const rows = {
     credit_accounts: [{ user_id: "A", balance: 7 }, { user_id: "B", balance: 900 }],
     subscriptions: [{ user_id: "A", plan: "creator", status: "active" }, { user_id: "B", plan: "other", status: "active" }],

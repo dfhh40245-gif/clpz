@@ -1,6 +1,90 @@
-# CLPZ Session Handoff — 2026-09-26 (update 14: verification sweep — deploy/publish/stranger/Dodo/full-suite)
+# CLPZ Session Handoff — 2026-09-26 (update 15: product correction — website UX + auto-claim + return path)
 
-## THIS SESSION (update 14) — every remaining autonomous check executed
+## THIS SESSION (update 15) — owner correction: no manual linking, no cloud/mobile/locally wording
+Manual owner test of the production site showed the cloud-era account page
+(DeviceLinkForm state/code, "cloud account", Android APK, "creating
+locally"). All removed/rewritten; desktop_link is now a zero-action
+continuation with automatic claim + app-return attempt.
+
+### 15.1 Website UX (verified: node --test 6/6, tsc clean, eslint clean)
+- DELETED `device-link-form.tsx` (manual state/code linking gone from the
+  UI; `/api/cloud/*` routes untouched for the desktop cloud features).
+- `/account` rewritten: no DeviceLinkForm, no "CLOUD ACCESS", no Android
+  link, "creating locally" → "Download CLPZ for Windows." Panels now
+  ACCOUNT/email, PLAN/subscription, CREDITS/balance, DOWNLOAD/Windows,
+  SIGN OUT. Privacy/legal copy deliberately UNCHANGED (accurate).
+- Copy sweep: Android "Pocket studio" card removed from AppDownloads
+  (Windows card kept, "Local video processing" bullet → capability-neutral);
+  apps guide Windows-only; landing/pricing/buy copy de-mobiled and
+  de-located ("Desktop editor", "exports … in the desktop app"); mobile-menu
+  CSS class kept (responsive nav, not product marketing);
+  `download/android` route file kept but delisted (reversible).
+- Credit consistency verdict: website reads Supabase `credit_accounts`,
+  desktop spends the local SQLite ledger — separate systems BY DESIGN (R08);
+  no sync exists and none was fabricated. Unification needs an owner
+  authority decision (recorded below). Signup-bonus-1 contract untouched.
+
+### 15.2 Auto-claim (no user action after login)
+- New shared `website/lib/desktop-login.ts` (self-contained for node:test):
+  shape/email checks, hashed-at-rest upsert, short TTL, re-claim overwrite
+  (burn stays at redeem). Used by BOTH the claim route and the page.
+- `/account?desktop_link=` renders `DesktopHandoff` (server component):
+  invalid → plain invalid-link view; unauthenticated → impossible (page
+  redirects to `/login?desktop_link=` first); authenticated → claims
+  server-side during render → "Signing you in to CLPZ…" transition.
+- Login continuity: `/login?desktop_link=` preserved through signed-in
+  redirect, AuthForm `next` (validated `/account*`, no open redirect), and
+  the existing OAuth-callback canonical guard. No Claim/Connect/Code
+  buttons anywhere (explicit consent replaced by the documented intent
+  chain: Continue-in-browser click + website authentication).
+
+### 15.3 Return-to-desktop (real, tested, polling fallback intact)
+- `clpz://` custom protocol registered per-user (HKCU, no admin) by the
+  installer ([Registry] + `uninsdeletekey`; release-toolchain test pins
+  HKCU-only + `%1` + cleanup). No secrets in the URL — polling completes
+  auth; the protocol only focuses the app.
+- `frozen_launcher`: `clpz://signin` activation focuses the running CLPZ
+  window and exits WITHOUT booting a backend (no-app-running → normal boot
+  to login). Unit-tested (parse matrix, mocked focus lifecycle, main-gate
+  reference).
+- Website `DesktopReturn` fires `clpz://signin` once, then shows the minimal
+  "You're signed in. Return to CLPZ." fallback.
+- VERIFIED on the installed build: registry keys present with correct
+  values; `CLPZ.exe clpz://signin` while running → second process exited,
+  no new app, no new server; close → zero processes.
+
+### 15.4 Rebuilt installer (protocol included)
+`packaging/out/CLPZ-Setup-Windows-x64.exe`, **287,895,405 B, sha256
+`252a9605…e0b4ed6286`** (manifest finalized). NOT published (previous
+public asset 88f4cf0a… stands until owner approves; publish needs the same
+stored-credential workflow as update 14).
+
+### 15.5 REAL BUG found by the new ×10 test (fixed, ledger was always right)
+`test_duplicate_delivery_ten_times_grants_once` flaked ~50%: the initial
+paid branch returned `credits: amount` EVEN WHEN its fulfill lost the race
+to the crash-recovery branch (which correctly granted once). Responses
+double-counted; the ledger never double-granted. Fixed in BOTH `dodo.py`
+and `gumroad.py` (report `amount if _fulfilled else 0`). ×10 test now 8/8
+stable; gumroad suite green.
+
+### 15.6 FULL SUITE: 498 passed, 1 failed (pre-existing flake, reconfirmed)
+Only `test_worker_released_and_next_job_runs` failed (identical saturation
+signature: 15 s artificial deadline vs spawn jitter); 3/3 standalone
+afterwards. No bounds cascade this run. Classification: PRE-EXISTING
+saturation flake (Phase 2 §2.3), never standalone/in-file.
+
+### Roadmap / owner actions
+(1) Deploy website (claim routes + auto-claim page) — Vercel auth still
+absent; (2) real-credential login continuity + headed click retest;
+(3) credit-authority decision (Supabase vs local ledger vs sync);
+(4) desktop cloud-modal manual-link surface (notes the removed website form;
+needs product direction); (5) approve publishing installer 252a9605…;
+(6) Dodo sandbox creds (unchanged list in update 14).
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 14) — verification sweep (see below)
 Clean tree at `e59ff5c` confirmed first (`git status` clean, both correction
 commits inspected). No architecture rework (settled in update 13).
 

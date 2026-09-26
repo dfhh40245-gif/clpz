@@ -224,14 +224,16 @@ def process_webhook(data: dict) -> dict:
     if status == "paid":
         amount = intended_amount
         # Atomic record-then-grant: the grant and credits_granted marker
-        # commit as ONE transaction (task 08).
+        # commit as ONE transaction (task 08). Report only what THIS call
+        # granted: under a delivery race the recovery path may win, in which
+        # case this call granted 0 (the ledger stays exactly-once either way).
         _fulfilled, _bal = db.fulfill_payment_credits(
             PROVIDER, external_id, user_id, amount,
             txn_type="purchase", description=f"Gumroad purchase {external_id}",
         )
         log.info("gumroad: granted %d credits to %s for sale %s", amount, user_id, external_id)
         return {"event": event, "created": True, "payment_id": payment_id,
-                "user_id": user_id, "credits": amount}
+                "user_id": user_id, "credits": amount if _fulfilled else 0}
 
     # Refund / cancellation: reverse the original grant, but never below zero.
     if status == "refunded":

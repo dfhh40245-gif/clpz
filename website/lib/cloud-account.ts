@@ -10,7 +10,7 @@ export async function readCloudAccount(db: SupabaseClient, userId: string) {
       .eq("user_id", userId).order("created_at", { ascending: false }),
   ]);
   if (credits.error || subscriptions.error || entitlements.error) {
-    throw new Error("Cloud account data is unavailable");
+    throw new Error("Account data is unavailable");
   }
   return {
     user_id: userId,

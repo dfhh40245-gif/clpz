@@ -121,3 +121,20 @@ class TestVersionCentralization:
         # Installer spec pins the same version (kept in sync manually or by CI).
         iss = (ROOT / "packaging" / "clpz_installer.iss").read_text(encoding="utf-8")
         assert "AppVersion" in iss
+
+
+class TestProtocolRegistration:
+    """The clpz:// return path (website post-login handoff) must survive
+    packaging edits: per-user HKCU registration, no admin requirement, and
+    full cleanup on uninstall."""
+
+    def test_iss_registers_clpz_protocol(self):
+        iss = (ROOT / "packaging" / "clpz_installer.iss").read_text(encoding="utf-8")
+        assert "Software\\Classes\\clpz" in iss
+        assert '"URL Protocol"' in iss
+        assert "uninsdeletekey" in iss
+        # Per-user hive only: a /CURRENTUSER install must not require admin.
+        for line in iss.splitlines():
+            if "Classes\\clpz" in line:
+                assert line.strip().startswith("Root: HKCU"), line
+        assert "%1" in iss  # launched exe receives the protocol URL

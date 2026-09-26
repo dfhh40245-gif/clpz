@@ -387,7 +387,7 @@ def process_webhook(data: dict, event_uid: str = "") -> dict:
         )
         log.info("dodo: granted %d credits to %s for %s", intended_amount, user_id, external_id)
         return {"event": event, "created": True, "payment_id": payment_id,
-                "user_id": user_id, "credits": intended_amount}
+                "user_id": user_id, "credits": intended_amount if _fulfilled else 0}
 
     if status == "refunded":
         try:

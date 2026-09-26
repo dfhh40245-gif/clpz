@@ -40,6 +40,17 @@ Name: "{group}\CLPZ"; Filename: "{app}\{#AppExe}"
 Name: "{group}\Uninstall CLPZ"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\CLPZ"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
+[Registry]
+; clpz:// custom protocol (per-user: works with /CURRENTUSER, no admin).
+; The website's post-login handoff fires clpz://signin to bring the running
+; app forward; the launcher focuses the existing window and exits. No
+; tokens or credentials ever travel in the URL — desktop auth completes
+; through the polling handoff. uninsdeletekey removes all of it on uninstall.
+Root: HKCU; Subkey: "Software\Classes\clpz"; ValueType: string; ValueName: ""; ValueData: "URL:CLPZ Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\clpz"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\clpz\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
+Root: HKCU; Subkey: "Software\Classes\clpz\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 

@@ -212,9 +212,48 @@ def _browser_api():
     return DesktopBrowserApi()
 
 
+def _protocol_action(argv: list[str]) -> str | None:
+    """Return 'signin' when launched via the clpz:// protocol for sign-in.
+
+    The website fires ``clpz://signin`` after approving a desktop login so
+    the running app comes forward. The URL carries NO credentials — desktop
+    auth completes through the polling handoff. Unknown actions return None.
+    """
+    for arg in argv[1:]:
+        low = arg.strip().lower()
+        if low.startswith("clpz://"):
+            return "signin" if low.startswith("clpz://signin") else None
+    return None
+
+
+def _focus_running_app(title: str = "CLPZ") -> bool:
+    """Bring the already-running app window forward. Best-effort, never raises."""
+    try:
+        if sys.platform != "win32":
+            return False
+        import ctypes
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        hwnd = user32.FindWindowW(None, title)
+        if not hwnd:
+            return False
+        SW_RESTORE = 9
+        user32.ShowWindow(hwnd, SW_RESTORE)
+        return bool(user32.SetForegroundWindow(hwnd))
+    except Exception:
+        return False
+
+
 def main() -> None:
     import threading
     import webview
+
+    # Protocol activation (clpz://signin from the website handoff): never
+    # boot a second backend — focus the running app and exit. If no app is
+    # running, fall through to a normal launch (the user lands on the login
+    # screen and can start the handoff again).
+    if _protocol_action(sys.argv) is not None:
+        _focus_running_app()
+        return
 
     base = _base_dir()
     port = _free_port(8765)
