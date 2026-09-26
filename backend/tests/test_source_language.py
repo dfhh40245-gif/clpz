@@ -59,7 +59,7 @@ def test_source_language_persists_across_restart(isolated_data):
     # Re-read strictly from the database, not the in-memory JOBS cache.
     import database as db
     assert db.get_job(jid)["source_language"] == "ar"
-    assert db.schema_version() == 7
+    assert db.schema_version() == 8
 
 
 def test_default_is_auto_detect(isolated_data):

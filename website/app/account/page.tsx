@@ -3,11 +3,14 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readCloudAccount } from "@/lib/cloud-account";
 import { DeviceLinkForm } from "./device-link-form";
+import { DesktopLoginClaim } from "./desktop-login-claim";
 
-export default async function AccountPage() {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ desktop_link?: string }> }) {
+  const params = await searchParams;
+  const desktopLink = typeof params.desktop_link === "string" ? params.desktop_link : "";
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  if (!user) redirect(desktopLink ? `/login?desktop_link=${encodeURIComponent(desktopLink)}` : "/login");
   const name = user.user_metadata?.full_name || user.user_metadata?.name || "Creator";
   let account: Awaited<ReturnType<typeof readCloudAccount>> | null = null;
   try { account = await readCloudAccount(supabase, user.id); } catch { /* Display an unavailable state. */ }
@@ -21,6 +24,7 @@ export default async function AccountPage() {
           : <p role="status">Cloud account details are unavailable. Please try again later.</p>}
       </div></section>
       <DeviceLinkForm />
+      {desktopLink && <DesktopLoginClaim state={desktopLink} />}
       <div className="account-panel"><div><small>DESKTOP APP</small><h2>CLPZ for Windows</h2><p>Download the installer, then continue creating locally.</p></div><a className="button primary" href="/download">Download latest <span>↓</span></a></div>
       <p><a className="text-link" href="/download/android">Download Android preview APK ↓</a></p>
       <Link className="text-link account-home" href="/">← Back to the storefront</Link>

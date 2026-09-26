@@ -1,6 +1,127 @@
-# CLPZ Session Handoff — 2026-09-26 (update 12: PHASE 6 — DodoPayments engineering)
+# CLPZ Session Handoff — 2026-09-26 (update 13: OWNER-FOUND AUTH FAILURE — corrected)
 
-## THIS SESSION (update 12) — PHASE 6: Dodo webhook fulfillment built + tested, checkout stays closed
+## THIS SESSION (update 13) — CORRECTION: the Phase 3 "auth green" claim was WRONG
+**MANUAL OWNER TEST: Continue in browser failed.** Logged-out installed app →
+browser-login screen → click "Continue in browser" → browser does NOT open,
+UI shows "Please log in.", stuck on "Preparing secure sign-in…". The
+previous "Phase 3 — 26 executed tests, all green" did NOT cover this path
+(API-level signup/upload only). That green claim is corrected here.
+
+### 13.1 ROOT CAUSE (two stacked defects, both traced click-by-click)
+Click `#siteauth-continue` → `beginWebsiteSignIn()` → POST
+`/api/auth/device-link` → **401 "Please log in."** (main.py `get_current_user`)
+→ catch shows `e.message` in `#siteauth-error`, browser never opens.
+(a) CIRCULAR AUTH: the mint endpoint required `Depends(get_current_user)` —
+an endpoint existing to START authentication demanded existing
+authentication. `db.create_device_link_code(user_id, …)` had no logged-out
+meaning at all. (b) DEAD BROWSER LAUNCH: even past the 401,
+`window.open(url,'_blank')` silently does nothing inside the packaged
+pywebview window (no js_api, no new-window handling in either launcher) —
+and no fallback/error existed. (c) MISSING BRIDGE: the website `/account`
+ignored `?desktop_link=` entirely, and nothing could ever set the local
+session — the "flow" could not complete on any path.
+
+### 13.2 FIX — logged-out bootstrap with server-to-server approval burn
+- `POST /api/auth/device-link` REMADE: logged-out OK (rate-limited), returns
+  SERVER-MINTED opaque pending state (256-bit, 10-min TTL, no user).
+  `db` schema **v8** (`desktop_links` + atomic
+  create/peek/consume; durability + source_language assertions → 8).
+- New `POST /api/auth/device-link/poll {state}`: pending → `{pending}`;
+  approved → consumes the local row, burns the website approval
+  server-to-server (`backend/desktop_handoff.py` → website
+  `/api/desktop-login/redeem`), maps the website-confirmed email to a local
+  account (created with an unusable random password hash when absent, plus
+  signup bonus), sets the session cookie → `{ready}`. Invalid/expired/replay
+  → uniform 401; website down/malformed → 503 (pending row survives retry).
+- DELETED dead auth surface: `POST /api/auth/website-session` and
+  `POST /api/auth/device-link/redeem` (no JS caller ever existed; the old
+  authenticated-mint model was the circular bug). Legacy db code-link
+  functions kept (db-level tests pass, harmless).
+- Native browser bridge: new `desktop/browser_api.py`
+  (`open_external_browser`, https + account-host allowlist, never raises),
+  wired as `js_api` in BOTH `desktop/app.py` and
+  `desktop/frozen_launcher.py`. JS `openExternal()` uses the bridge, falls
+  back to window.open, and on total failure shows a COPYABLE manual link
+  while polling continues (manual paste still completes). `clpzOpenWebsite`
+  uses the same path. `beginWebsiteSignIn` uses the server state;
+  `pollWebsiteHandoff` polls the local poll endpoint (401 stops plainly,
+  503 keeps retrying, 10-min cap).
+- Website (repo): `supabase/migrations/0004` (`desktop_login_links` +
+  atomic `redeem_desktop_login` burn RPC, service-role-only) + SQL contract
+  test; `POST /api/desktop-login/claim` (auth, same-origin, upsert approval)
+  + `POST /api/desktop-login/redeem` (public, single-burn → `{issuer,
+  email}`); `/account?desktop_link=` renders a confirm panel (explicit
+  consent); logged-out → `/login?desktop_link=` preserved through login,
+  signup, OAuth callback (existing canonical guard covers it), and
+  already-logged-in (AuthForm `next` validated to `/account*` only — no open
+  redirect).
+- Security: random/expire/one-time/replay-rejected verified by tests;
+  NOTHING private in the URL (state only); hashed states at rest on the
+  website; strict issuer+email validation desktop-side.
+
+### 13.3 REAL (non-mock) EVIDENCE
+- `webbrowser.open` executed FOR REAL with the exact constructed production
+  URL → returned True (system browser invoked).
+- Live production GET `…/account?desktop_link=<valid-state>` → 200 at
+  `/login`: logged-out website case confirmed on the REAL site.
+- Full protocol over REAL sockets against a stub website (mint → claim →
+  poll pending → poll ready + cookie + bonus; unclaimed stays pending;
+  burned-state replay stays sessionless): in `test_desktop_handoff.py`.
+- tsc --noEmit clean, eslint clean on all website files, node --test 5/5.
+- QA-21 re-passing on the rewritten UI (node --check + ID audit).
+- NOT yet possible here (honest): headed-webview click, Vercel-deployed
+  claim panel (needs deploy from this repo), website login with owner
+  credentials (cases B→C continuity), real Dodo sandbox.
+
+### 13.4 FAILURE STATES (owner list) — where each is proven
+A browser opens: bridge unit tests + real `webbrowser.open` execution above.
+B logged-out website → login: LIVE production GET (above) + repo redirect
+chain (`/account`→`/login?desktop_link=`, preserved by login/AuthForm).
+C already-logged-in website: claim route + redirect preservation (tests via
+stub website; production login needs owner creds).
+D invalid / E expired / F replay: route + db tests (uniform 401, replay
+burns once under race — old task-16 race test still green).
+G restart persistence: local sessions are 7-day persistent cookies backed by
+SQLite (unchanged contract; poll test asserts session continuity).
+H logout: handoff-login → logout → `/me` 401 + forge 401 (test).
+
+### 13.5 WEBSITE UPLOAD REMOVED: NO (nothing existed)
+Full-tree grep (no file inputs/dropzones, no `/api/jobs` callers on the
+site) + full website git history (storefront/auth/cloud/downloads only):
+no video-upload/processing UI was ever added. The privacy page already
+states the storefront never receives source videos. Nothing to remove.
+
+### 13.6 DODO ACTUAL STATUS (corrected — no invented "owner decision")
+- IMPLEMENTED (docs-sourced, this session verified against Dodo's live
+  integration + webhook-events guides): webhook inbox (Standard Webhooks,
+  EXACT event taxonomy — grants ONLY on payment.succeeded /
+  subscription.active / subscription.renewed; reversals ONLY on
+  refund.succeeded / dispute.lost; everything else audited with zero money
+  movement) + checkout-session creation (server-side allowlisted cart,
+  `DODO_PAYMENTS_API_KEY`, test/live base select, metadata-bound buyer,
+  checkout_url host validation, fail-closed 503). Env names corrected to
+  documented `DODO_PAYMENTS_API_KEY` / `DODO_PAYMENTS_WEBHOOK_KEY`.
+- TESTED WITH MOCKS: 40 backend tests (vectors, taxonomy parametrize,
+  checkout request-shape/binding/outage/validation, HTTP routes).
+- BLOCKED BY MISSING CREDENTIALS: test-mode key, configured products,
+  sandbox lifecycle events, live-host confirmation. Checkout CLOSED in
+  practice (503) until those exist — that is a credential fact, not a
+  roadmap decision. Roadmap: Dodo IS the provider (per D13).
+
+### 13.7 GUMROAD: removed from launch blockers
+Gumroad is obsolete, not the provider. Code/routes stay untouched (no
+production bug or security problem requires removal); the
+"production-data audit" is NOT a blocker. Dodo is the source of truth.
+
+### Roadmap
+Correction complete as far as the environment allows. Remaining owner-side:
+Vercel deploy of the claim routes, website-login continuity check, headed
+installed-app click retest, Dodo sandbox. Then: full suite + commit below.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 12) — PHASE 6: Dodo webhook fulfillment built + tested, checkout stays closed
 - New `backend/dodo.py`: Standard-Webhooks verification (`webhook-id` /
   `webhook-timestamp` / `webhook-signature` over the raw body, base64
   `whsec_` key, 300 s skew tolerance, fail-closed on anything malformed;

@@ -394,6 +394,21 @@ def _migrate_v5_caption_language(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN caption_config TEXT NOT NULL DEFAULT '{}'")
 
 
+def _migrate_v8_desktop_links(conn: sqlite3.Connection) -> None:
+    """Logged-out desktop-login handoff (pending links, no user binding).
+
+    The old device_link_codes flow required an authenticated local session to
+    mint — impossible during a logged-out bootstrap (circular 401). Pending
+    desktop links carry NO user: the state only identifies the attempt; the
+    website's approval (verified server-to-server) authorizes the session.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS desktop_links ("
+        "state TEXT PRIMARY KEY, created_at REAL NOT NULL, "
+        "expires_at REAL NOT NULL, used_at REAL)"
+    )
+
+
 _MIGRATIONS: list = [
     _migrate_v1_role,
     _migrate_v2_payment_amounts,
@@ -402,6 +417,7 @@ _MIGRATIONS: list = [
     _migrate_v5_caption_language,
     _migrate_v6_captions_enabled,
     _migrate_v7_source_language,
+    _migrate_v8_desktop_links,
 ]
 
 
@@ -598,6 +614,64 @@ def destroy_session(token: str) -> None:
     with _write() as conn:
         conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
         _safe_commit(conn)
+
+
+# ── Desktop-login pending links (logged-out bootstrap) ───────────────
+
+DESKTOP_LINK_TTL_SECONDS = 600  # 10 minutes to complete the handoff
+
+
+def create_desktop_link() -> tuple[str, int]:
+    """Mint a server-side pending login attempt. Returns (state, ttl).
+
+    The state is a 256-bit opaque identifier for the ATTEMPT ONLY — it
+    carries no user, no session, and no credentials. Prunes expired rows.
+    """
+    import secrets as _secrets
+    state = _secrets.token_urlsafe(32)
+    now = time.time()
+    with _write() as conn:
+        conn.execute("DELETE FROM desktop_links WHERE expires_at <= ?", (now,))
+        conn.execute(
+            "INSERT INTO desktop_links (state, created_at, expires_at, used_at) "
+            "VALUES (?, ?, ?, NULL)",
+            (state, now, now + DESKTOP_LINK_TTL_SECONDS),
+        )
+        _safe_commit(conn)
+    return state, DESKTOP_LINK_TTL_SECONDS
+
+
+def consume_desktop_link(state: str) -> bool:
+    """Atomically take a pending link (valid + unexpired + unused).
+
+    Returns True exactly once per state; invalid/expired/replayed states
+    return False with no distinction (callers emit one uniform message).
+    """
+    if not state or not isinstance(state, str):
+        return False
+    now = time.time()
+    with _write() as conn:
+        cur = conn.execute(
+            "UPDATE desktop_links SET used_at = ? "
+            "WHERE state = ? AND used_at IS NULL AND expires_at > ?",
+            (now, state, now),
+        )
+        _safe_commit(conn)
+        return cur.rowcount == 1
+
+
+def peek_desktop_link(state: str) -> bool:
+    """True when a pending link exists, unexpired and unused (no consume)."""
+    if not state or not isinstance(state, str):
+        return False
+    now = time.time()
+    with _write() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM desktop_links WHERE state = ? "
+            "AND used_at IS NULL AND expires_at > ?",
+            (state, now),
+        ).fetchone()
+    return row is not None
 
 
 # ── Device-link exchange (task 16) ─────────────────────────────────

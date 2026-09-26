@@ -9,8 +9,12 @@ import { GoogleButton } from "./google-button";
 
 type Mode = "login" | "signup" | "recover";
 
-export function AuthForm({ authError = false }: { authError?: boolean }) {
+export function AuthForm({ authError = false, next = "/account" }: { authError?: boolean; next?: string }) {
   const router = useRouter();
+  // Post-login destination: only in-site /account paths (desktop handoff
+  // carries ?desktop_link=). Anything else falls back to /account so the
+  // parameter can never become an open redirect.
+  const destination = next.startsWith("/account") ? next : "/account";
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -40,11 +44,11 @@ export function AuthForm({ authError = false }: { authError?: boolean }) {
       } else if (mode === "login") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        router.push("/account"); router.refresh();
+        router.push(destination); router.refresh();
       } else {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: displayName.trim() || undefined }, emailRedirectTo: `${window.location.origin}/auth/callback?next=/account` } });
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: displayName.trim() || undefined }, emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(destination)}` } });
         if (error) throw error;
-        if (data.session) { router.push("/account"); router.refresh(); }
+        if (data.session) { router.push(destination); router.refresh(); }
         else { setSuccess(true); setMessage("Check your email to confirm your account, then sign in."); }
       }
     } catch (error) {

@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 import webview
 
+from desktop.browser_api import DesktopBrowserApi
 from desktop.server import BackendServer
 
 
@@ -27,6 +28,9 @@ def run(port: int = 8000) -> None:
         height=800,
         min_size=(800, 600),
         text_select=True,
+        # System-browser bridge: window.open() does not leave the webview,
+        # so "Continue in browser" calls api.open_external_browser instead.
+        js_api=DesktopBrowserApi(),
     )
 
     def on_closed():

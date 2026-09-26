@@ -1015,7 +1015,19 @@
     function hideProfileMenu(){const m=$('#profile-menu');if(m)m.classList.remove('show');const b=$('#avatar-btn');if(b)b.setAttribute('aria-expanded','false');}
     document.addEventListener('click',e=>{if(!e.target.closest('#profile-menu')&&!e.target.closest('#avatar-btn'))hideProfileMenu();});
     document.addEventListener('keydown',e=>{if(e.key==='Escape')hideProfileMenu();});
-    window.clpzOpenWebsite=function(path){try{window.open(WEBSITE+(path||'/'),'_blank','noopener');}catch(_){location.href=WEBSITE+(path||'/');}};
+    // ── External links: the packaged webview CANNOT open the OS browser
+    // itself (window.open goes nowhere there), so external URLs go through
+    // the native bridge (desktop/browser_api.py) with a window.open fallback
+    // for plain-browser contexts. Failures surface a copyable link.
+    async function openExternal(url){
+      try{
+        const bridge=window.pywebview&&window.pywebview.api&&window.pywebview.api.open_external_browser;
+        if(bridge){if(await bridge(url))return true;}
+      }catch(_){}
+      try{const w=window.open(url,'_blank','noopener');if(w)return true;}catch(_){}
+      return false;
+    }
+    window.clpzOpenWebsite=function(path){const url=WEBSITE+(path||'/');openExternal(url).then(ok=>{if(!ok)toast('Could not open your browser. Copy this link: '+url);});};
     function showAuthModal(){state.authMode='signup';updateAuthUI();$('#auth-modal').classList.add('show');}
     function hideAuthModal(){$('#auth-modal').classList.remove('show');}
     function updateAuthUI(){const l=state.authMode==='login';$('#auth-title').textContent=l?'Welcome back':'Create account';$('#auth-subtitle').textContent=l?'Log in to continue forging clips.':'Create an account — your first clip credit is free.';$('#auth-submit').textContent=l?'Log in':'Create account';$('#auth-toggle').textContent=l?"Don't have an account? Sign up":'Already have an account? Log in';$('#auth-name-row').style.display=l?'none':'';$('#auth-error').classList.remove('show');}
@@ -1075,15 +1087,18 @@
       try{
         b.disabled=true;b.textContent='Opening browser…';
         st.textContent='Preparing secure sign-in…';
-        // The desktop session mints the binding state itself; the website
-        // never learns this machine's port and the one-time code it issues
-        // is worthless without the matching local state.
-        const stateValue=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2))+(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2));
-        await api('/api/auth/device-link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:stateValue})});
-        _handoffState=stateValue;
-        const url=WEBSITE+'/account?desktop_link='+encodeURIComponent(stateValue);
+        // The BACKEND mints the opaque pending state (works logged out);
+        // the state identifies the attempt only — no identity, no secrets.
+        const r=await api('/api/auth/device-link',{method:'POST'});
+        _handoffState=r.state;
+        const url=WEBSITE+'/account?desktop_link='+encodeURIComponent(_handoffState);
         st.textContent='Finish signing in on the CLPZ website — this app will continue automatically.';
-        try{window.open(url,'_blank','noopener');}catch(_){location.href=url;}
+        const opened=await openExternal(url);
+        if(!opened){
+          b.disabled=false;b.textContent='Continue in browser';
+          er.textContent='Could not open your browser. Copy this link into it, sign in there, then wait here: '+url;
+          er.classList.add('show');
+        }
         pollWebsiteHandoff();
       }catch(e){
         b.disabled=false;b.textContent='Continue in browser';
@@ -1092,12 +1107,16 @@
     }
     let _handoffPoll=null;
     function pollWebsiteHandoff(){
+      // Polls the LOCAL backend, which burns the website approval
+      // server-to-server and sets the session cookie on readiness.
       clearInterval(_handoffPoll);
       let tries=0;
+      const b=$('#siteauth-continue'),st=$('#siteauth-status'),er=$('#siteauth-error');
       _handoffPoll=setInterval(async()=>{
         tries++;
-        try{const r=await api('/api/auth/me');
-          if(r&&r.user){
+        try{
+          const r=await api('/api/auth/device-link/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:_handoffState})});
+          if(r&&r.status==='ready'){
             clearInterval(_handoffPoll);_handoffPoll=null;
             state.user=r.user;
             try{const c=await api('/api/credits/balance');state.user.credits=c.balance;state.costPerForge=c.cost_per_forge;}catch(_){}
@@ -1106,8 +1125,21 @@
             toast(`Welcome${state.user.display_name?', '+state.user.display_name:''}!`);
             refreshCloudAccount();
           }
-        }catch(_){}
-        if(tries>600){clearInterval(_handoffPoll);_handoffPoll=null;}
+        }catch(e){
+          if(e.status===401){
+            // Invalid/expired/replayed link: stop and say so plainly.
+            clearInterval(_handoffPoll);_handoffPoll=null;
+            b.disabled=false;b.textContent='Continue in browser';
+            er.textContent='This sign-in link is invalid or has expired. Please try again.';
+            er.classList.add('show');
+          }else{
+            st.textContent='Waiting for the website sign-in… (retrying automatically)';
+          }
+        }
+        if(tries>300){clearInterval(_handoffPoll);_handoffPoll=null;
+          b.disabled=false;b.textContent='Continue in browser';
+          er.textContent='This sign-in link has expired. Please try again.';
+          er.classList.add('show');}
       },2000);
     }
     $('#siteauth-continue').addEventListener('click',beginWebsiteSignIn);

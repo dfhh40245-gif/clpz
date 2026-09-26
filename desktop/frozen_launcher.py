@@ -195,6 +195,23 @@ def _run_watchdog(current, window, base, port, env, closing):
         _time.sleep(2)
 
 
+def _browser_api():
+    """System-browser bridge for the webview (desktop/browser_api.py).
+
+    Import is function-local and tolerant: the frozen exe bundles desktop/
+    itself on sys.path (top-level ``browser_api``), while dev runs resolve
+    the ``desktop`` package from the repo root.
+    """
+    try:
+        from desktop.browser_api import DesktopBrowserApi
+    except ImportError:
+        try:
+            from browser_api import DesktopBrowserApi
+        except ImportError:
+            return None
+    return DesktopBrowserApi()
+
+
 def main() -> None:
     import threading
     import webview
@@ -247,6 +264,10 @@ def main() -> None:
             height=840,
             min_size=(900, 620),
             text_select=True,
+            # System-browser bridge (desktop/browser_api.py): the webview
+            # cannot open the OS browser itself; the UI calls
+            # api.open_external_browser for account/download links.
+            js_api=_browser_api(),
         )
 
         closing = threading.Event()

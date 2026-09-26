@@ -50,7 +50,7 @@ def _stub_pipeline(monkeypatch):
             "path": str(dest_dir / "source.mp4"), "title": "t", "duration": 1.0})
     monkeypatch.setattr(
         jobs.transcriber, "transcribe",
-        lambda path, progress_cb=None, job_dir=None, job_id="": {
+        lambda path, progress_cb=None, job_dir=None, job_id="", language=None: {
             "language": "en", "segments": [], "words": []})
     monkeypatch.setattr(
         jobs.analyzer, "find_clips",

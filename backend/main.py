@@ -24,6 +24,7 @@ import email_service
 import languages
 import gumroad as gumroad_mod
 import dodo as dodo_mod
+import desktop_handoff as desktop_handoff_mod
 from pipeline import captions as _captions, cutter as _cutter
 
 class _RateLimiter:
@@ -459,15 +460,6 @@ def get_me(user_id: str = Depends(get_current_user)):
     return {"user": user}
 
 
-class DeviceLinkRequest(BaseModel):
-    state: str = Field(min_length=16, max_length=128)
-
-
-class DeviceRedeemRequest(BaseModel):
-    code: str = Field(min_length=16, max_length=128)
-    state: str = Field(min_length=16, max_length=128)
-
-
 # R08: Supabase cloud identity is intentionally separate from the legacy
 # SQLite account/session routes above and below. A local cookie cannot mint a
 # cloud link or make a local balance appear as a paid cloud entitlement.
@@ -512,63 +504,61 @@ def cloud_signout():
     return {"ok": True}
 
 
-# ── Legacy LOCAL device-link handoff (task 16) ─────────────────────
-# These routes issue/redeem SQLite sessions only. They do not authenticate a
-# Supabase user or grant cloud access. The separate /api/cloud/* flow above
-# is the R08 website-to-Windows identity contract.
+# ── Desktop login handoff (logged-out bootstrap) ───────────────────────
+# Logged-out desktop → POST /device-link → server-minted opaque pending
+# state (NO user) → system browser opens <site>/account?desktop_link=state
+# → user approves on the website → POST /device-link/poll burns the website
+# approval (server-to-server) and sets the local session cookie.
+# The state identifies the attempt only; it never grants access by itself.
+
 
 @app.post("/api/auth/device-link")
-def create_device_link(req: DeviceLinkRequest, user_id: str = Depends(get_current_user)):
-    """Mint a device-link code for the caller's own account (authenticated)."""
-    code = db.create_device_link_code(user_id, req.state)
-    log.info("device-link code minted for user %s", user_id)
-    return {"code": code, "expires_in": db.DEVICE_LINK_TTL_SECONDS}
+def create_device_link(request: Request):
+    """Mint a pending login attempt. Works WHILE LOGGED OUT (no session).
 
-
-class WebsiteHandoffRequest(BaseModel):
-    """Complete a website sign-in on the desktop (one-time code, state-bound).
-
-    The desktop UI first mints the state itself via /api/auth/device-link
-    (authenticated), so the website never learns the desktop port and the
-    code can only be redeemed by the matching state — a phishing code from
-    another device/state is worthless here.
+    The old build required get_current_user here, which made the logged-out
+    bootstrap impossible (circular 401 "Please log in."). The minted state
+    carries no identity — the website's one-time approval authorizes it.
     """
+    if auth_rl.is_rate_limited("devicelink:" + _cip(request)):
+        raise HTTPException(429, "Too many attempts. Please try again later.")
+    state, ttl = db.create_desktop_link()
+    return {"state": state, "expires_in": ttl}
 
-    code: str = Field(min_length=16, max_length=128)
+
+class DeviceLinkPollRequest(BaseModel):
     state: str = Field(min_length=16, max_length=128)
 
 
-@app.post("/api/auth/website-session")
-def website_session(req: WebsiteHandoffRequest, request: Request):
-    if auth_rl.is_rate_limited("devicelink:" + _cip(request)):
-        raise HTTPException(429, "Too many attempts. Please try again later.")
-    user_id = db.redeem_device_link_code(req.code, req.state)
-    if not user_id:
-        # Used, expired, wrong state, or unknown — never reveal which.
-        raise HTTPException(401, "This sign-in link is invalid or has expired.")
-    token = auth_mod.create_session(user_id)
-    resp = JSONResponse({"ok": True, "user_id": user_id})
-    resp.set_cookie("clpz_session", token, httponly=True, samesite="strict",
-                    secure=_cookie_secure(request), max_age=86400 * 7)
-    return resp
+@app.post("/api/auth/device-link/poll")
+def poll_device_link(req: DeviceLinkPollRequest, request: Request):
+    """Poll a pending login attempt; complete it once the website approves.
 
-
-@app.post("/api/auth/device-link/redeem")
-def redeem_device_link(req: DeviceRedeemRequest, request: Request):
-    """Redeem code+state once; exchange for a normal session cookie.
-
-    Rate limited separately from login so a leaked code cannot be brute
-    forced through this endpoint.
+    Logged-out OK. Pending → {status: pending}. Approved → the local pending
+    row is consumed, the website approval is burned server-to-server, the
+    website-confirmed email is mapped to a local account, and the session
+    cookie is set ({status: ready}). Invalid/expired/replayed states and
+    website outages share one uniform client message each (never which).
     """
     if auth_rl.is_rate_limited("devicelink:" + _cip(request)):
         raise HTTPException(429, "Too many attempts. Please try again later.")
-    user_id = db.redeem_device_link_code(req.code, req.state)
-    if not user_id:
-        # Used, expired, wrong state, or unknown — one message for all:
-        # never reveal which check failed.
-        raise HTTPException(401, "This link code is invalid or has expired.")
-    token = auth_mod.create_session(user_id)
-    resp = JSONResponse({"ok": True, "user_id": user_id})
+    if not db.peek_desktop_link(req.state):
+        raise HTTPException(401, "This sign-in link is invalid or has expired.")
+    try:
+        email = desktop_handoff_mod.redeem_with_website(req.state)
+    except desktop_handoff_mod.HandoffNotApproved:
+        return {"status": "pending"}
+    except desktop_handoff_mod.HandoffUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    if not db.consume_desktop_link(req.state):
+        raise HTTPException(401, "This sign-in link is invalid or has expired.")
+    user = desktop_handoff_mod.find_or_create_local_user(email)
+    try:
+        credits_mod.ensure_signup_bonus(user["id"])
+    except Exception:
+        pass
+    token = auth_mod.create_session(user["id"])
+    resp = JSONResponse({"status": "ready", "user": user})
     resp.set_cookie("clpz_session", token, httponly=True, samesite="strict",
                     secure=_cookie_secure(request), max_age=86400 * 7)
     return resp
@@ -744,6 +734,31 @@ async def dodo_webhook(request: Request):
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
     result = dodo_mod.process_webhook(data, event_uid=wid)
     return {"ok": True, **result}
+
+
+class DodoCheckoutRequest(BaseModel):
+    product_id: str = Field(min_length=1, max_length=128)
+
+
+@app.post("/api/payments/dodo/checkout")
+def dodo_checkout(req: DodoCheckoutRequest, request: Request,
+                  user_id: str = Depends(get_current_user)):
+    """Create a hosted Dodo checkout session for an allowlisted product.
+
+    Authenticated callers only; the buyer is bound server-side from the
+    session (never from client metadata). Credits are granted ONLY by the
+    verified webhook — never the return URL. Unconfigured (no key/products)
+    or unknown products fail closed with 503.
+    """
+    user = auth_mod.get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(401, "Please log in.")
+    try:
+        session = dodo_mod.create_checkout_session(
+            user_id, user["email"], req.product_id.strip())
+    except dodo_mod.CheckoutUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return {"ok": True, **session}
 
 
 class JobRequest(BaseModel):

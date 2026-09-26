@@ -7,14 +7,22 @@ event id, through the same atomic ledger helpers as the Gumroad path.
 The local CLPZ ledger remains the spend authority; Dodo is the grant
 provider (see docs/foundation/DODO_PAYMENTS_MIGRATION.md).
 
-Signature scheme: Standard Webhooks (the scheme Dodo's docs cite) —
+Signature scheme: Standard Webhooks (per Dodo's integration guide) —
   signed content:  "<webhook-id>.<webhook-timestamp>.<raw body>"
-  key:            base64-decoded DODO_WEBHOOK_SECRET (raw bytes fallback)
+  key:            base64-decoded DODO_PAYMENTS_WEBHOOK_KEY (raw fallback)
   header:         webhook-signature: "v1,<base64>" (space-separated list OK)
   tolerance:      webhook-timestamp within 300 s of now
+Event taxonomy: exact types from Dodo's webhook-events guide (no substring
+  guessing). Grants happen ONLY on payment.succeeded / subscription.active /
+  subscription.renewed; reversals ONLY on refund.succeeded / dispute.lost.
+  Everything else is recorded (audit) with zero financial effect.
+Checkout sessions: POST {base}/checkouts, Bearer DODO_PAYMENTS_API_KEY,
+  {product_cart, customer, return_url, metadata{clpz_user_id}} →
+  single-use checkout_url (docs integration guide). Test base
+  https://test.dodopayments.com; live base https://live.dodopayments.com
+  (docs-directed; re-confirm the live host during sandbox acceptance).
 Sandbox lifecycle acceptance against real Dodo headers is still required
-before checkout opens; the unit vectors below implement the documented
-scheme and must be re-confirmed against a live test-mode delivery.
+before checkout opens; vectors below follow the documented scheme.
 """
 from __future__ import annotations
 
@@ -35,9 +43,18 @@ log = logging.getLogger(__name__)
 PROVIDER = "dodo"
 TIMESTAMP_TOLERANCE_SECONDS = 300
 
+TEST_API_BASE = "https://test.dodopayments.com"
+LIVE_API_BASE = "https://live.dodopayments.com"  # docs-directed; confirm in sandbox
+CHECKOUT_HOST_SUFFIX = ".dodopayments.com"
+
+
+class CheckoutUnavailable(RuntimeError):
+    """Checkout cannot be created (unconfigured or provider error)."""
+
 
 def _webhook_secret() -> str:
-    return os.getenv("DODO_WEBHOOK_SECRET", "")
+    return os.getenv("DODO_PAYMENTS_WEBHOOK_KEY",
+                     os.getenv("DODO_WEBHOOK_SECRET", ""))
 
 
 def _secret_key() -> bytes | None:
@@ -131,24 +148,35 @@ def _normalize(data: dict, event_uid: str = "") -> dict:
             "currency": currency}
 
 
-_PAID_SIGNALS = ("succeed", "succeeded", "completed", "paid", "active",
-                 "renewed", "created", "captured")
-_REFUND_SIGNALS = ("refund", "chargeback", "dispute")
-_CANCEL_SIGNALS = ("cancel", "expire", "on_hold", "paused", "failed")
+_PAID_EVENTS = frozenset({
+    "payment.succeeded",       # fulfill the order (docs: never the redirect)
+    "subscription.active",     # activated, recurring charges scheduled
+    "subscription.renewed",    # successfully renewed for next period
+})
+_REFUND_EVENTS = frozenset({
+    "refund.succeeded",        # refund processed -> reverse the grant
+    "dispute.lost",            # resolved for the cardholder -> reverse
+})
+_CANCEL_EVENTS = frozenset({
+    "subscription.cancelled", "subscription.expired", "subscription.on_hold",
+    "subscription.paused", "subscription.failed",
+})
 
 
 def _status_for(event_type: str) -> str:
-    """Map a normalized event type to paid/refunded/cancelled/ignored.
+    """Map an EXACT Dodo event type to paid/refunded/cancelled/ignored.
 
-    Unknown types are IGNORED (recorded, never granted) — the fail-closed
-    rule that keeps a provider-side rename from minting credits.
+    Exact match against the documented taxonomy — never substrings, so a
+    future `payment.pre_succeeded`-style name cannot mint credits, and
+    `refund.failed` / `dispute.won` (merchant keeps funds) never reverse.
+    Unknown types are IGNORED (recorded, never granted): fail-closed.
     """
-    t = (event_type or "").lower()
-    if any(s in t for s in _REFUND_SIGNALS):
+    t = (event_type or "").strip().lower()
+    if t in _REFUND_EVENTS:
         return "refunded"
-    if any(s in t for s in _CANCEL_SIGNALS):
+    if t in _CANCEL_EVENTS:
         return "cancelled"
-    if any(s in t for s in _PAID_SIGNALS):
+    if t in _PAID_EVENTS:
         return "paid"
     return "ignored"
 
@@ -188,6 +216,81 @@ def _credits_for_product(product_id: str) -> int:
         if pid.strip() == product_id and amt.strip().isdigit():
             return int(amt.strip())
     return int(os.getenv("DODO_DEFAULT_CREDITS", "100"))
+
+
+# ── Checkout sessions (docs integration guide) ───────────────────────
+
+def _api_key() -> str:
+    return os.getenv("DODO_PAYMENTS_API_KEY", os.getenv("DODO_API_KEY", ""))
+
+
+def _api_base() -> str:
+    env = os.getenv("DODO_PAYMENTS_ENV", "test_mode").strip().lower()
+    if env in ("live", "live_mode", "production"):
+        return LIVE_API_BASE
+    return TEST_API_BASE
+
+
+def _checkout_products() -> set[str]:
+    return {p.strip() for p in os.getenv("DODO_PRODUCT_IDS", "").split(",") if p.strip()}
+
+
+def create_checkout_session(user_id: str, email: str, product_id: str, *,
+                            name: str = "", return_url: str = "",
+                            quantity: int = 1) -> dict:
+    """Create a hosted Dodo checkout session, server-side.
+
+    Fail-closed: without DODO_PAYMENTS_API_KEY, without a configured
+    DODO_PRODUCT_IDS allowlist, or for a non-allowlisted product, raises
+    CheckoutUnavailable (the route maps this to 503 — checkout stays
+    effectively closed until products + keys are configured).
+    The buyer is bound via server-side metadata (clpz_user_id); a browser
+    value is never trusted. Returns {checkout_url, session_id}.
+    Grants happen ONLY via verified webhooks — never the return URL.
+    """
+    import requests as _requests
+
+    key = _api_key()
+    if not key:
+        raise CheckoutUnavailable(
+            "Checkout is not configured yet. Please try again later.")
+    allowed = _checkout_products()
+    if not allowed or product_id not in allowed:
+        raise CheckoutUnavailable("This product is not available right now.")
+    if quantity != 1:
+        raise CheckoutUnavailable("Unsupported quantity.")
+    payload: dict = {
+        "product_cart": [{"product_id": product_id, "quantity": 1}],
+        "customer": {"email": email, "name": name or email.split("@")[0]},
+        "metadata": {"clpz_user_id": user_id},
+    }
+    if return_url:
+        payload["return_url"] = return_url
+    try:
+        response = _requests.post(
+            _api_base() + "/checkouts",
+            headers={"Authorization": "Bearer " + key,
+                     "Content-Type": "application/json"},
+            json=payload, timeout=15, allow_redirects=False,
+        )
+    except _requests.RequestException as exc:
+        raise CheckoutUnavailable(
+            "Checkout is unavailable right now. Please retry.") from exc
+    if response.status_code not in (200, 201):
+        raise CheckoutUnavailable(
+            "Checkout is unavailable right now. Please retry.")
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise CheckoutUnavailable(
+            "Checkout answered unusably. Please retry.") from exc
+    url = body.get("checkout_url") if isinstance(body, dict) else None
+    if (not isinstance(url, str) or not url.startswith("https://")
+            or not url.split("/")[2].lower().endswith(CHECKOUT_HOST_SUFFIX)):
+        raise CheckoutUnavailable(
+            "Checkout answer failed validation. Please retry.")
+    session_id = body.get("session_id") or body.get("id") or ""
+    return {"checkout_url": url, "session_id": session_id}
 
 
 def process_webhook(data: dict, event_uid: str = "") -> dict:

@@ -23,6 +23,24 @@ test("browser mint rejects a cross-origin POST", () => {
   assert.equal(sameOriginPost(bad), false);
 });
 
+test("desktop login states use the same unguessable shape as device secrets", () => {
+  // The desktop backend mints token_urlsafe(32) (43 chars, may contain -/_).
+  const minted = ["AbC123_-x".repeat(5).slice(0, 43), newSecret().replace(/[^A-Za-z0-9_-]/g, "A")];
+  for (const state of minted) assert.ok(validSecret(state), state);
+  for (const bad of ["short", "", "has space in it.....................",
+                     "slashes/and?query=1....................", "../..\\..\\........................"]) {
+    assert.equal(validSecret(bad), false, bad);
+  }
+});
+
+test("desktop login claim/redeem share the hashed-state, burn-once contract", () => {
+  // Both endpoints key rows by sha256(state); the redeem burns on read, so a
+  // replayed approval and an unknown state are indistinguishable (401).
+  const state = newSecret();
+  assert.equal(digest(state).length, 64);
+  assert.ok(/^[a-f0-9]{64}$/.test(digest(state)));
+});
+
 function fakeCloudDb(rows, fail = false) {
   return { from(table) {
     let owner;

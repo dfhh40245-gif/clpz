@@ -10,6 +10,9 @@ BASE_DIR = Path(__file__).resolve().parent
 DEBUG = os.getenv("CLPZ_DEBUG", "0") == "1"
 DATA_DIR = Path(os.getenv("CLIPFORGE_DATA", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+# Production website origin for the desktop login handoff (frozen launcher
+# sets CLPZ_ACCOUNT_URL; dev falls back to the production site in code).
+ACCOUNT_URL = os.getenv("CLPZ_ACCOUNT_URL", "")
 
 # ---- YouTube download ----
 # Path to a Netscape-format cookies.txt exported from a logged-in YouTube

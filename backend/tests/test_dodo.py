@@ -21,6 +21,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -75,13 +76,13 @@ def _verify(body, secret=SECRET, skew=0, now=None):
 # ── signature ──────────────────────────────────────────────────────────
 
 def test_valid_signature_accepted(monkeypatch):
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     assert _verify(b'{"a":1}') is True
 
 
 def test_tampered_body_rejected(monkeypatch):
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     body = b'{"a":1}'
     h = _hdrs(body)
@@ -89,7 +90,7 @@ def test_tampered_body_rejected(monkeypatch):
 
 
 def test_wrong_secret_rejected(monkeypatch):
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     body = b'{"a":1}'
     h = _hdrs(body, secret="other-secret")
@@ -97,7 +98,7 @@ def test_wrong_secret_rejected(monkeypatch):
 
 
 def test_missing_headers_rejected(monkeypatch):
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     assert dodo.verify_signature(b"{}", None, None, None) is False
     h = _hdrs(b"{}")
@@ -105,7 +106,7 @@ def test_missing_headers_rejected(monkeypatch):
 
 
 def test_stale_timestamp_rejected(monkeypatch):
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     assert _verify(b"{}", skew=-301) is False
     assert _verify(b"{}", skew=+301) is False
@@ -113,7 +114,7 @@ def test_stale_timestamp_rejected(monkeypatch):
 
 
 def test_no_secret_fails_closed_outside_debug(monkeypatch):
-    monkeypatch.delenv("DODO_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("DODO_PAYMENTS_WEBHOOK_KEY", raising=False)
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     h = _hdrs(b"{}")
     assert dodo.verify_signature(b"{}", h["wid"], h["ts"], h["sig"]) is False
@@ -123,7 +124,7 @@ def test_no_secret_fails_closed_outside_debug(monkeypatch):
 
 def test_whsec_prefix_secret_accepted(monkeypatch):
     raw = base64.b64encode(b"whsec-test-key").decode()
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", "whsec_" + raw)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", "whsec_" + raw)
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     body = b'{"a":1}'
     wid, ts = "evt_x", int(time.time())
@@ -186,6 +187,34 @@ def test_unknown_event_type_never_grants(isolated_data, monkeypatch):
     assert db.get_credit_balance(uid) == 0
 
 
+@pytest.mark.parametrize("etype,grants", [
+    ("payment.succeeded", True),
+    ("subscription.active", True),
+    ("subscription.renewed", True),
+    ("payment.failed", False),
+    ("payment.processing", False),
+    ("payment.cancelled", False),
+    ("refund.succeeded", False),   # reversal path, covered separately
+    ("refund.failed", False),      # failed refund changes nothing
+    ("dispute.won", False),        # merchant keeps funds
+    ("dispute.opened", False),
+    ("subscription.cancelled", False),
+    ("subscription.past_due", False),
+    ("license_key.created", False),
+    ("payout.success", False),
+    ("payment.pre_succeeded", False),  # near-miss names never match
+])
+def test_event_taxonomy_grant_surface(isolated_data, monkeypatch, etype, grants):
+    """Exact documented event types decide money movement — nothing else."""
+    monkeypatch.setenv("DODO_PRODUCT_IDS", "clpz-pro")
+    monkeypatch.setenv("DODO_DEFAULT_CREDITS", "100")
+    uid = _mkuser()
+    payload = _pay_payload(etype=etype, email=db.get_user_by_id(uid)["email"])
+    r = dodo.process_webhook(payload, event_uid=f"evt-tax-{etype}")
+    assert (r["credits"] > 0) == grants, (etype, r)
+    assert db.get_credit_balance(uid) == (100 if grants else 0)
+
+
 def test_refund_reverses_once(isolated_data, monkeypatch):
     monkeypatch.setenv("DODO_PRODUCT_IDS", "clpz-pro")
     monkeypatch.setenv("DODO_DEFAULT_CREDITS", "100")
@@ -195,12 +224,12 @@ def test_refund_reverses_once(isolated_data, monkeypatch):
     r = dodo.process_webhook(_pay_payload(etype="payment.succeeded", pid=pid,
                                           email=email), event_uid="evt_r1")
     assert r["credits"] == 100
-    r = dodo.process_webhook(_pay_payload(etype="payment.refunded", pid=pid,
+    r = dodo.process_webhook(_pay_payload(etype="refund.succeeded", pid=pid,
                                           email=email), event_uid="evt_r2")
     assert r["credits"] == 0
     assert db.get_credit_balance(uid) == 0
     # Second refund delivery: still zero, never negative.
-    r = dodo.process_webhook(_pay_payload(etype="payment.refunded", pid=pid,
+    r = dodo.process_webhook(_pay_payload(etype="refund.succeeded", pid=pid,
                                           email=email), event_uid="evt_r3")
     assert db.get_credit_balance(uid) == 0
 
@@ -241,7 +270,7 @@ def _dodo_post(client, body: bytes, secret: str = SECRET, skew: int = 0):
 
 
 def test_route_rejects_bad_signature_stale_and_json(client, monkeypatch):
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     body = json.dumps(_pay_payload()).encode()
     h = _hdrs(body, secret="wrong-secret")
@@ -268,7 +297,7 @@ def test_route_rejects_bad_signature_stale_and_json(client, monkeypatch):
 
 
 def test_route_verified_unknown_buyer_grants_zero(client, monkeypatch):
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
     monkeypatch.setenv("DODO_PRODUCT_IDS", "clpz-pro")
     monkeypatch.setattr(dodo.config, "DEBUG", False)
     forged = json.dumps(_pay_payload(email="ghost@nowhere.test")).encode()
@@ -280,7 +309,7 @@ def test_route_verified_unknown_buyer_grants_zero(client, monkeypatch):
 def test_route_verified_sale_grants_bound_user(client, monkeypatch):
     """End-to-end through the HTTP route: verified payload + metadata-bound
     user -> 200 with the grant."""
-    monkeypatch.setenv("DODO_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("DODO_PAYMENTS_WEBHOOK_KEY", SECRET)
     monkeypatch.setenv("DODO_PRODUCT_IDS", "clpz-pro")
     monkeypatch.setenv("DODO_DEFAULT_CREDITS", "100")
     monkeypatch.setattr(dodo.config, "DEBUG", False)
@@ -290,3 +319,134 @@ def test_route_verified_sale_grants_bound_user(client, monkeypatch):
     assert r.status_code == 200, r.text[:200]
     assert r.json().get("credits") == 100
     assert db.get_credit_balance(uid) == 100
+
+
+# ── checkout sessions ──────────────────────────────────────────────────
+
+def _checkout_env(monkeypatch, key="test-key-123"):
+    monkeypatch.setenv("DODO_PAYMENTS_API_KEY", key)
+    monkeypatch.setenv("DODO_PRODUCT_IDS", "pdt_pro,pdt_pack")
+    monkeypatch.setenv("DODO_PAYMENTS_ENV", "test_mode")
+
+
+def test_checkout_builds_docs_shaped_request(monkeypatch):
+    import requests as _rq
+    _checkout_env(monkeypatch)
+    calls = []
+
+    class Resp:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"checkout_url": "https://checkout.dodopayments.com/s/abc",
+                    "session_id": "sess_1"}
+
+    def fake_post(url, *, headers, json, timeout, allow_redirects):
+        calls.append((url, headers, json))
+        return Resp()
+
+    monkeypatch.setattr(_rq, "post", fake_post)
+    out = dodo.create_checkout_session("uid-1", "buyer@example.com", "pdt_pro",
+                                       name="Buyer", return_url="https://site.example/ok")
+    assert out["checkout_url"].startswith("https://checkout.dodopayments.com/")
+    (url, headers, body), = calls
+    assert url == "https://test.dodopayments.com/checkouts"
+    assert headers["Authorization"] == "Bearer test-key-123"
+    assert body["product_cart"] == [{"product_id": "pdt_pro", "quantity": 1}]
+    assert body["customer"]["email"] == "buyer@example.com"
+    assert body["metadata"] == {"clpz_user_id": "uid-1"}  # server-bound buyer
+    assert body["return_url"] == "https://site.example/ok"
+
+
+def test_checkout_requires_key_and_allowlisted_product(monkeypatch):
+    monkeypatch.delenv("DODO_PAYMENTS_API_KEY", raising=False)
+    monkeypatch.delenv("DODO_API_KEY", raising=False)
+    monkeypatch.setenv("DODO_PRODUCT_IDS", "pdt_pro")
+    with pytest.raises(dodo.CheckoutUnavailable):
+        dodo.create_checkout_session("u", "e@x.co", "pdt_pro")
+    monkeypatch.setenv("DODO_PAYMENTS_API_KEY", "k")
+    monkeypatch.setenv("DODO_PRODUCT_IDS", "")
+    with pytest.raises(dodo.CheckoutUnavailable):
+        dodo.create_checkout_session("u", "e@x.co", "pdt_pro")
+    monkeypatch.setenv("DODO_PRODUCT_IDS", "pdt_pro")
+    with pytest.raises(dodo.CheckoutUnavailable):
+        dodo.create_checkout_session("u", "e@x.co", "pdt_other")
+
+
+@pytest.mark.parametrize("answer", [
+    {"no_url": True},
+    {"checkout_url": "http://checkout.dodopayments.com/s/x"},   # plain http
+    {"checkout_url": "https://evil.example/s/x"},              # foreign host
+    {"checkout_url": "javascript:alert(1)"},
+])
+def test_checkout_rejects_bad_provider_answer(monkeypatch, answer):
+    import requests as _rq
+    _checkout_env(monkeypatch)
+
+    class Resp:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return answer
+
+    monkeypatch.setattr(_rq, "post", lambda *a, **k: Resp())
+    with pytest.raises(dodo.CheckoutUnavailable):
+        dodo.create_checkout_session("u", "e@x.co", "pdt_pro")
+
+
+def test_checkout_provider_outage_is_unavailable(monkeypatch):
+    import requests as _rq
+    _checkout_env(monkeypatch)
+
+    def boom(*a, **k):
+        raise _rq.ConnectionError("down")
+
+    monkeypatch.setattr(_rq, "post", boom)
+    with pytest.raises(dodo.CheckoutUnavailable):
+        dodo.create_checkout_session("u", "e@x.co", "pdt_pro")
+    monkeypatch.setattr(_rq, "post",
+                        lambda *a, **k: Mock(status_code=500, json=lambda: {}))
+    with pytest.raises(dodo.CheckoutUnavailable):
+        dodo.create_checkout_session("u", "e@x.co", "pdt_pro")
+
+
+def test_checkout_route_binds_session_user(client, monkeypatch):
+    """HTTP route: authenticated caller gets a session for an allowlisted
+    product; anonymous gets 401; unconfigured gets 503 (closed)."""
+    import requests as _rq
+    _checkout_env(monkeypatch)
+
+    class Resp:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"checkout_url": "https://checkout.dodopayments.com/s/abc"}
+
+    seen = []
+    monkeypatch.setattr(_rq, "post",
+                        lambda *a, **k: seen.append(k["json"]) or Resp())
+    # Anonymous: 401 (auth required to bind the buyer server-side).
+    from fastapi.testclient import TestClient
+    import main
+    naked = TestClient(main.app, base_url="http://127.0.0.1:8000")
+    naked.headers.update({"X-CLPZ-Capability": client.headers["X-CLPZ-Capability"],
+                          "Host": "127.0.0.1:8000"})
+    r = naked.post("/api/payments/dodo/checkout", json={"product_id": "pdt_pro"})
+    assert r.status_code == 401, r.status_code
+    # Authenticated: signup first, then checkout.
+    s = TestClient(main.app, base_url="http://127.0.0.1:8000")
+    s.headers.update({"X-CLPZ-Capability": client.headers["X-CLPZ-Capability"],
+                      "Host": "127.0.0.1:8000"})
+    email = f"shopper_{uuid.uuid4().hex[:8]}@test.com"
+    assert s.post("/api/auth/signup",
+                  json={"email": email, "password": "ddpass123"}).status_code == 200
+    r = s.post("/api/payments/dodo/checkout", json={"product_id": "pdt_pro"})
+    assert r.status_code == 200, r.text[:200]
+    assert r.json()["checkout_url"].startswith("https://checkout.dodopayments.com/")
+    assert seen and seen[0]["metadata"]["clpz_user_id"]
+    # Non-allowlisted product: 503 closed.
+    r = s.post("/api/payments/dodo/checkout", json={"product_id": "nope"})
+    assert r.status_code == 503, r.status_code
