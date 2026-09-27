@@ -160,7 +160,10 @@ function fakeCloudDb(rows, fail = false) {
 
 test("account reads only the authenticated user's current rows", async () => {
   const rows = {
-    credit_accounts: [{ user_id: "A", balance: 7 }, { user_id: "B", balance: 900 }],
+    credit_buckets: [
+      { user_id: "A", kind: "purchased", amount: 7, expires_at: null },
+      { user_id: "B", kind: "purchased", amount: 900, expires_at: null },
+    ],
     subscriptions: [{ user_id: "A", plan: "creator", status: "active" }, { user_id: "B", plan: "other", status: "active" }],
     entitlements: [{ user_id: "A", feature: "creator", expires_at: null },
       { user_id: "A", feature: "expired", expires_at: "2020-01-01T00:00:00Z" },
@@ -171,4 +174,25 @@ test("account reads only the authenticated user's current rows", async () => {
   assert.deepEqual(a.entitlements.map(item => item.feature), ["creator"]);
   assert.equal(a.subscription.plan, "creator");
   await assert.rejects(readCloudAccount(fakeCloudDb(rows, true), "A"), /unavailable/);
+});
+
+test("displayed balance is the live spendable total, never a stale stored number", async () => {
+  const rows = {
+    credit_buckets: [
+      // Active subscription bucket: counted.
+      { user_id: "A", kind: "subscription", amount: 10, expires_at: "2999-01-01T00:00:00Z" },
+      // Expired subscription bucket: excluded immediately, no transaction needed.
+      { user_id: "A", kind: "subscription", amount: 50, expires_at: "2020-01-01T00:00:00Z" },
+      // Purchased bucket: counted forever.
+      { user_id: "A", kind: "purchased", amount: 3, expires_at: null },
+      // Other user's buckets never leak in.
+      { user_id: "B", kind: "purchased", amount: 900, expires_at: null },
+    ],
+    subscriptions: [],
+    entitlements: [],
+  };
+  const a = await readCloudAccount(fakeCloudDb(rows), "A");
+  assert.equal(a.credits, 13); // 10 active + 3 purchased; expired 50 excluded
+  const b = await readCloudAccount(fakeCloudDb(rows), "B");
+  assert.equal(b.credits, 900);
 });

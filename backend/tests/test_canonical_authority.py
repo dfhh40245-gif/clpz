@@ -26,14 +26,30 @@ from tests.test_remediation import isolated_data  # noqa: F401  (fixture)
 
 class _StubWebsite(BaseHTTPRequestHandler):
     """Faithful provider semantics: atomic balances, burn-once approvals,
-    single-use idempotency keys, strict Bearer check."""
+    reference-bound idempotency keys, keyed refunds, live bucket balances."""
     balances: dict = {}
+    buckets: dict = {}
     ledger: list = []
     approvals: dict = {}
     used_keys: set = set()
     revoked: set = set()
     consume_calls: int = 0
     lock = threading.Lock()
+
+    @classmethod
+    def _live(cls, email=None):
+        """Displayed balance = current spendable total. Buckets overlay wins
+        when present (expiry test); otherwise the plain balance (all other
+        tests), mirroring stored-vs-live semantics."""
+        import time as _time
+        email = email or cls.account_email
+        if email in cls.buckets:
+            now = _time.time()
+            return sum(b["amount"] for b in cls.buckets[email]
+                       if b["amount"] > 0 and (
+                           b["kind"] == "purchased" or b["expires"] is None
+                           or b["expires"] > now))
+        return cls.balances.get(email, 0)
 
     def log_message(self, *a):
         pass
@@ -86,7 +102,7 @@ class _StubWebsite(BaseHTTPRequestHandler):
                 return self._send(200, {
                     "email": email,
                     "display_name": S.account_name,
-                    "credits": S.balances.get(email, 0),
+                    "credits": S._live(),
                     "subscription": None, "entitlements": []})
         data = self._read_json()
         if data is None:
@@ -109,16 +125,19 @@ class _StubWebsite(BaseHTTPRequestHandler):
                     raise ConnectionError("response lost after commit")
                 prior = next((e for e in S.ledger
                               if e["kind"] == "spend" and e["key"] == key), None)
-                # Product contract: replays stay free even after a refund
-                # (retry of the same job never pays twice). New attempts use
-                # new keys and charge normally.
-                if prior is None:
-                    email = S.account_email
-                    if S.balances.get(email, 0) < amount:
-                        return self._send(402, {"error": "insufficient", "balance": S.balances.get(email, 0)})
-                    S.balances[email] -= amount
-                    S.used_keys.add(key)
-                    S.ledger.append({"kind": "spend", "key": key, "ref": ref, "amount": -amount})
+                # Product contract: identical replays stay free (a retried
+                # job never pays twice); a reused key for a DIFFERENT job
+                # conflicts instead of comping it.
+                if prior is not None:
+                    if prior["ref"] != ref:
+                        return self._send(409, {"error": "conflict"})
+                    return self._send(200, {"ok": True, "balance": S.balances[S.account_email]})
+                email = S.account_email
+                if S.balances.get(email, 0) < amount:
+                    return self._send(402, {"error": "insufficient", "balance": S.balances.get(email, 0)})
+                S.balances[email] -= amount
+                S.used_keys.add(key)
+                S.ledger.append({"kind": "spend", "key": key, "ref": ref, "amount": -amount})
                 return self._send(200, {"ok": True, "balance": S.balances[S.account_email]})
         if self.path == "/api/desktop/credits/refund":
             key, amount = data.get("idempotency_key", ""), data.get("amount", 0)
@@ -142,14 +161,15 @@ class _StubWebsite(BaseHTTPRequestHandler):
             with S.lock:
                 return self._send(200, {
                     "email": S.account_email, "display_name": S.account_name,
-                    "credits": S.balances.get(S.account_email, 0),
+                    "credits": S._live(),
                     "subscription": None, "entitlements": []})
         if self.path.startswith("/api/desktop/credits/charged"):
             from urllib.parse import urlparse, parse_qs
             key = parse_qs(urlparse(self.path).query).get("key", [""])[0]
             with S.lock:
-                spent = any(e["kind"] == "spend" and e["key"] == key for e in S.ledger)
-            return self._send(200, {"charged": spent})
+                row = next((e for e in S.ledger
+                            if e["kind"] == "spend" and e["key"] == key), None)
+            return self._send(200, {"reference": row["ref"] if row else None})
         if self.path.startswith("/api/desktop/credits/transactions"):
             with S.lock:
                 txns = [{"amount": e["amount"],
@@ -172,6 +192,7 @@ class _StubWebsite(BaseHTTPRequestHandler):
 @pytest.fixture
 def stub_website(monkeypatch, isolated_data):
     _StubWebsite.balances = {}
+    _StubWebsite.buckets = {}
     _StubWebsite.ledger = []
     _StubWebsite.approvals = {}
     _StubWebsite.used_keys = set()
@@ -397,6 +418,74 @@ def test_logout_revokes_and_clears(app_client, stub_website):
     assert app_client.get("/api/auth/me").status_code == 401
 
 
+def test_same_key_different_reference_conflicts(app_client, stub_website):
+    """Same key + same user + same amount + DIFFERENT job → Conflict
+    (never a silent free ride for another job)."""
+    import credits as _credits
+    import website_authority as _wa
+    _StubWebsite.balances["canon@example.com"] = 5
+    _link(app_client, stub_website)
+    assert _credits.check_and_charge("canon-local-uid", 1, related_id="job-A") == (True, 4)
+    with __import__("pytest").raises(_wa.Conflict):
+        _credits.check_and_charge("canon-local-uid", 1, related_id="job-B",
+                                  idempotency_key="job-A")
+
+
+def test_same_key_same_reference_replays_free(app_client, stub_website):
+    """Same key + same job reference → free replay, single debit total."""
+    import credits as _credits
+    _StubWebsite.balances["canon@example.com"] = 5
+    _link(app_client, stub_website)
+    assert _credits.check_and_charge("canon-local-uid", 1, related_id="job-A",
+                                     idempotency_key="rep-1") == (True, 4)
+    assert _credits.check_and_charge("canon-local-uid", 1, related_id="job-A",
+                                     idempotency_key="rep-1") == (True, 4)
+    spends = [t for t in _StubWebsite.ledger if t["kind"] == "spend"]
+    assert len(spends) == 1 and _StubWebsite.balances["canon@example.com"] == 4
+
+
+def test_refund_without_key_rejected_and_concurrent_once(app_client, stub_website):
+    """Unkeyed refunds are refused; ×10 concurrent same-key refunds grant once."""
+    import threading
+    import website_authority as _wa
+    _StubWebsite.balances["canon@example.com"] = 0
+    _link(app_client, stub_website)
+    with __import__("pytest").raises(Exception):
+        _wa.refund(5, "", reason="no key")
+    assert _StubWebsite.balances["canon@example.com"] == 0
+    barrier = threading.Barrier(10)
+    results = []
+
+    def refund():
+        barrier.wait()
+        try:
+            results.append(_wa.refund(5, "race-refund-1",
+                                      reason="BMP", reference="BMP"))
+        except Exception as exc:  # noqa: BLE001
+            results.append(exc)
+
+    threads = [threading.Thread(target=refund) for _ in range(10)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not [r for r in results if isinstance(r, Exception)], results[:1]
+    assert _StubWebsite.balances["canon@example.com"] == 5
+    assert sum(1 for t in _StubWebsite.ledger if t["kind"] == "refund") == 1
+
+
+def test_expired_buckets_excluded_live(app_client, stub_website):
+    """Stored 50 with an expired subscription bucket + 3 purchased shows 3
+    on BOTH website (/me) and desktop (/balance): displayed == spendable."""
+    import time as _time
+    _StubWebsite.balances["canon@example.com"] = 50  # stale stored value
+    _StubWebsite.buckets["canon@example.com"] = [
+        {"kind": "subscription", "amount": 50, "expires": _time.time() - 3600},
+        {"kind": "purchased", "amount": 3, "expires": None},
+    ]
+    _link(app_client, stub_website)
+    assert app_client.get("/api/auth/me").json()["user"]["credits"] == 3
+    assert app_client.get("/api/credits/balance").json()["balance"] == 3
+
+
 def test_unlinked_prefers_local_and_never_touches_website(app_client, stub_website, monkeypatch):
     """Without a link, behavior is exactly the historical local ledger (dev/tests)."""
     calls = []
@@ -430,22 +519,24 @@ def test_charge_response_lost_refunds_proven_debit(app_client, stub_website, mon
     # Proven debit refunded exactly once: balance whole again.
     assert _StubWebsite.balances["canon@example.com"] == 4
     assert _local_ledger_rows() == []
-    # Idempotent retry heals without charging: one job for one credit.
+    # Retrying the same key for a NEW job id is a conflict (the key is bound
+    # to the original job reference): the user retries via the retry
+    # button (free, no consume call) or a fresh submission. Balance stays
+    # whole and no second debit exists.
     _StubWebsite.drop_next_consume = False
     files = {"file": ("l.mp4", tiny_mp4, "video/mp4")}
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "lost-1"})
-    assert r.status_code == 200, r.text[:200]
-    # Refunded + free retry: the single committed debit was returned, and
-    # the replay cost nothing further.
+    assert r.status_code == 409, r.status_code
     assert _StubWebsite.balances["canon@example.com"] == 4
     spends = [t for t in _StubWebsite.ledger if t["kind"] == "spend"]
     assert len(spends) == 1, spends
 
 
-def test_refunded_debit_replays_free(app_client, stub_website, monkeypatch, tiny_mp4):
-    """Refunded-then-retried key stays free (retry contract): no recharge,
-    no double charge. New attempts use new keys."""
+def test_refunded_debit_resubmit_conflicts(app_client, stub_website, monkeypatch, tiny_mp4):
+    """Refunded key resubmitted for a NEW job id conflicts (the key is bound
+    to the original reference): no free ride, no second debit. The retry
+    button stays the free path (no consume call)."""
     import jobs as _jobs
     _StubWebsite.balances["canon@example.com"] = 2
     _link(app_client, stub_website)
@@ -461,14 +552,14 @@ def test_refunded_debit_replays_free(app_client, stub_website, monkeypatch, tiny
     import credits as _credits
     _credits.refund("canon-local-uid", 1, related_id=jid, reason="pipeline failed")
     assert _StubWebsite.balances["canon@example.com"] == 2
-    # Same submission key retries AFTER the local job mapping lapses (e.g.
-    # the 24 h cleanup): still free, exactly like the retry button.
+    # Same submission key for a NEW job id AFTER the local job mapping
+    # lapses (e.g. the 24 h cleanup): 409, money whole, nothing new spent.
     import database as _db
     _db.delete_idempotency_jobs_by_job(jid)
     files = {"file": ("v.mp4", tiny_mp4, "video/mp4")}
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "void-1"})
-    assert r.status_code == 200, r.text[:200]
+    assert r.status_code == 409, r.status_code
     assert _StubWebsite.balances["canon@example.com"] == 2
     spends = [t for t in _StubWebsite.ledger if t["kind"] == "spend"]
     assert len(spends) == 1, spends
@@ -480,7 +571,7 @@ def test_unproven_charge_never_refunded(app_client, stub_website, monkeypatch, t
     import jobs as _jobs
     _StubWebsite.balances["canon@example.com"] = 4
     _link(app_client, stub_website)
-    assert wa.was_charged("never-committed-key") is False
+    assert wa.was_charged("never-committed-key") is None
     refunds_before = [t for t in _StubWebsite.ledger if t["kind"] == "refund"]
     monkeypatch.setattr(_jobs, "_run", lambda jid: None)
     monkeypatch.setattr(_jobs, "start_uploaded_job", lambda *a, **k: None)

@@ -208,21 +208,24 @@ def transactions(limit: int = 50) -> list:
     return txns if isinstance(txns, list) else []
 
 
-def was_charged(idempotency_key: str) -> bool:
-    """True when the canonical ledger holds a spend for this key.
+def was_charged(idempotency_key: str) -> str | None:
+    """Reference of the canonical spend for this key, or None.
 
-    Used to decide refunds after a charge whose response was lost: only a
-    proven debit is refunded; anything else heals via idempotent retry.
-    Unparseable answers count as False (retry heals, blind refunds mint).
+    Returns the spend's job reference (normally the job id the desktop
+    passed as reason) when committed, else None. Callers refund ONLY on a
+    reference match with their own job: a prior spend under a reused key
+    (conflict path) or a probe failure must never trigger a refund —
+    healing happens via idempotent retry instead.
     """
     if not idempotency_key:
-        return False
+        return None
     try:
         payload = _call("GET", "/api/desktop/credits/charged", _require_token(),
                         params={"key": idempotency_key})
     except AuthorityError:
-        return False
-    return payload.get("charged") is True
+        return None
+    ref = payload.get("reference")
+    return ref if isinstance(ref, str) and ref else None
 
 
 def revoke_and_clear() -> None:

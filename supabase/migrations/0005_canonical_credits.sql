@@ -118,6 +118,13 @@ update public.credit_accounts a
 -- like the retry button. New attempts always use new keys and charge
 -- normally. The money-safe direction throughout: replays can never debit,
 -- conflicts can never misapply, failures never write.
+--
+-- Replay identity is (user, amount, job reference): the desktop always
+-- passes the stable job id as BOTH the idempotency key scope note and the
+-- reason, which is stored as the spend's external_ref. The same key reused
+-- for a DIFFERENT job/reference is a conflict, never a free ride — without
+-- the reference check, an accidental key reuse across two 1-credit jobs
+-- would silently comp the second one.
 create or replace function public.consume_credits(
     p_user_id uuid,
     p_amount integer,
@@ -148,14 +155,15 @@ begin
 
     -- Same-key replay: identical payload → current balance, no second debit.
     -- Same key with different terms is always a conflict, never misapplied.
-    select user_id, amount, txn_type into v_existing
+    select user_id, amount, txn_type, external_ref into v_existing
     from public.credit_transactions
     where idempotency_key = p_idempotency_key
     limit 1;
     if found then
         if v_existing.user_id = p_user_id
            and v_existing.amount = -p_amount
-           and v_existing.txn_type = 'spend' then
+           and v_existing.txn_type = 'spend'
+           and v_existing.external_ref = p_reason then
             select balance into v_balance
             from public.credit_accounts where user_id = p_user_id;
             return coalesce(v_balance, 0);
@@ -218,8 +226,9 @@ grant execute on function public.consume_credits(uuid, integer, text, text)
 
 -- ── 4. Atomic idempotent reversal (failure refunds, Dodo reversals) ────
 -- p_reference records which debit is being reversed (normally the job id)
--- for audit; it carries no replay semantics — same-key refund replays are
--- free no-ops via the idempotency guard below.
+-- for audit; same-key refund replays are free no-ops via the guard below.
+-- The idempotency key is REQUIRED (never null/empty): an unkeyed reversal
+-- would grant on every call, so the function refuses instead of minting.
 create or replace function public.refund_credits(
     p_user_id uuid,
     p_amount integer,
@@ -238,24 +247,25 @@ begin
     if p_amount is null or p_amount <= 0 then
         raise exception 'refund amount must be positive';
     end if;
+    if p_idempotency_key is null or p_idempotency_key = '' then
+        raise exception 'refund requires an idempotency key';
+    end if;
 
-    if p_idempotency_key is not null then
-        perform pg_advisory_xact_lock(hashtext(p_idempotency_key));
-        select user_id, amount, txn_type into v_existing
-        from public.credit_transactions
-        where idempotency_key = p_idempotency_key
-        limit 1;
-        if found then
-            if v_existing.user_id = p_user_id
-               and v_existing.amount = p_amount
-               and v_existing.txn_type = 'refund' then
-                select balance into v_balance
-                from public.credit_accounts where user_id = p_user_id;
-                return coalesce(v_balance, 0);
-            end if;
-            raise exception 'idempotency key % already used with a different payload', p_idempotency_key
-                  using errcode = 'unique_violation';
+    perform pg_advisory_xact_lock(hashtext(p_idempotency_key));
+    select user_id, amount, txn_type into v_existing
+    from public.credit_transactions
+    where idempotency_key = p_idempotency_key
+    limit 1;
+    if found then
+        if v_existing.user_id = p_user_id
+           and v_existing.amount = p_amount
+           and v_existing.txn_type = 'refund' then
+            select balance into v_balance
+            from public.credit_accounts where user_id = p_user_id;
+            return coalesce(v_balance, 0);
         end if;
+        raise exception 'idempotency key % already used with a different payload', p_idempotency_key
+              using errcode = 'unique_violation';
     end if;
 
     insert into public.credit_transactions
@@ -265,12 +275,11 @@ begin
          coalesce(nullif(p_reference, ''), p_reason), p_idempotency_key);
 
     -- Reversals restore purchased (never-expiring) credit so bucket totals
-    -- and the legacy balance stay consistent.
+    -- and the legacy balance stay consistent. The bucket id reuses the
+    -- idempotency key: a concurrent duplicate fails on the unique index
+    -- instead of double-restoring.
     insert into public.credit_buckets (bucket_id, user_id, kind, amount, expires_at)
-    values (
-        coalesce(p_idempotency_key, gen_random_uuid()::text),
-        p_user_id, 'purchased', p_amount, null
-    )
+    values (p_idempotency_key, p_user_id, 'purchased', p_amount, null)
     on conflict (bucket_id, user_id) do nothing;
 
     update public.credit_accounts

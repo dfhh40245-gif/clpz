@@ -259,7 +259,7 @@ def _rollback_failed_submission(job_id: str, user_id: str | None,
             if charged is None:
                 should_refund = db.job_was_charged(user_id, job_id)
                 if not should_refund and idempotency_key:
-                    should_refund = _canonical_debit_committed(idempotency_key)
+                    should_refund = _canonical_debit_committed(idempotency_key, job_id)
             else:
                 should_refund = charged
             if should_refund:
@@ -272,19 +272,24 @@ def _rollback_failed_submission(job_id: str, user_id: str | None,
                                                 exc_info=True)
 
 
-def _canonical_debit_committed(idempotency_key: str) -> bool:
-    """True when the canonical ledger holds a spend for this key.
+def _canonical_debit_committed(idempotency_key: str, job_id: str) -> bool:
+    """True when the canonical ledger holds a spend for this key AND it
+    belongs to this job (reference match).
 
-    Local-only machines answer False without touching the network. Any
-    probe failure answers False: the idempotent retry (same key replays
+    The reference check is load-bearing: a prior spend under a reused key
+    (conflict path) or a concurrent sibling's spend must NEVER trigger a
+    refund for this attempt — only this job's own committed debit refunds.
+    Probe failures answer False; the idempotent retry (same key replays
     without charging) heals the user instead of a blind refund minting
     free credits.
     """
+    if not idempotency_key:
+        return False
     try:
         import website_authority as _wa
         if not _wa.is_linked():
             return False
-        return _wa.was_charged(idempotency_key)
+        return _wa.was_charged(idempotency_key) == job_id
     except Exception:
         logging.getLogger(__name__).warning("canonical charge probe failed",
                                             exc_info=True)

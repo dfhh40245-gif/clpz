@@ -1,6 +1,59 @@
-# CLPZ Session Handoff — 2026-09-27 (update 20: retry-free rule enforced, 0005 corrected)
+# CLPZ Session Handoff — 2026-09-27 (update 21: three 0005 flaws fixed + executed)
 
-## THIS SESSION (update 20) — owner correction accepted: no recharge rules
+## THIS SESSION (update 21) — review-found flaws in unapplied 0005, all fixed
+0005 remains unapplied to production (never ran there — edits are safe).
+No redesign; no visual work; no deploy; no production SQL.
+
+### 21.1 FIX 1 — consume replay now binds the job reference
+Replay identity is (user, amount, spend, external_ref == reason). Same key
++ different job → `unique_violation` (409), never a free ride. The desktop
+already passes the stable job id as reason on every charge, so legitimate
+retries (same key, same reference) stay free; the jobs-layer fingerprint
+guard still fires first for HTTP flows. SQL T17 proves all four
+combinations; backend conflict + free-replay tests prove the desktop path.
+Negative control: T17 FAILS against pre-fix 0005 ("different reference
+accepted as replay") — the test detects the bug.
+
+### 21.2 FIX 2 — refunds require keys
+`refund_credits` raises on null/empty key (previously minted per call).
+Same-key repeats are free no-ops; payload conflicts raise; ×10 concurrent
+same-key refunds grant once (advisory lock + unique index; backend barrier
+test mirrors it). Reversal buckets keep balance/bucket consistency.
+
+### 21.3 FIX 3 — displayed balance is always live
+All reads compute the current spendable bucket total at read time
+(subscription expiry needs no transaction to take effect): shared
+`readCloudAccount` change covers website page + desktop account/device
+routes. Writes already sync the materialized field. SQL T19 proves an
+all-expired bucket set refuses spending with zero side effects; node test
+proves mixed active/expired/purchased counting. Privacy/legal untouched;
+legacy Gumroad ping left as-is (obsolete path, noted).
+
+### 21.4 Executed evidence (nothing claimed from inspection)
+- Disposable real PostgreSQL: migrations 0001–0005 apply; local_role
+  T1–T8; cloud_device; desktop_login; canonical T6–T19 (incl. new
+  reference-conflict, keyed-refund, expiry, TTL-free, Dodo-bucket cases).
+- Backend canonical 16/16 (reference conflict/free, refund key+×10,
+  expiry live on /me + /balance, concurrency, offline-closed, forgery,
+  logout, unlinked-local); affected-file runs 221 green.
+- Website 10/10 + tsc + eslint; libpg parse of touched SQL.
+- Full suite: **513 passed**, 1 pre-existing saturation flake (deadline,
+  3/3 standalone, no cascade). One-off pg probes deleted, none committed.
+
+### 21.5 Production safety verdict: YES, safe to run
+0005 unapplied anywhere; forward-only + idempotent + service-role-only;
+every rule above EXECUTED on real PostgreSQL. Owner sequence unchanged:
+run 0003/0004/0005 SQL → `npx vercel --prod` → Cases A/B/C + real-account
+credit check → rebuild/reinstall/republish installer → Dodo sandbox.
+
+### Roadmap / owner actions (unchanged)
+SQL apply + redeploy; real-credential verification; installer rebuild +
+publish; Dodo sandbox creds.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 20) — retry-free rule (see below)
 The 24 h TTL recharge and refund-void recharge are REMOVED from 0005 (they
 were invented mechanics, not product policy). The explicit product rule,
 now stated in 0005 §3 and here:

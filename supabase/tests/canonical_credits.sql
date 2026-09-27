@@ -166,7 +166,7 @@ begin
 end $$;
 do $$
 declare
-    v_v uuid; v_bal int; v_bal2 int;
+    v_v uuid; v_bal int; v_bal2 int; v_other uuid;
 begin
     perform set_config('role', 'service_role', true);
     select id into v_v from auth.users where email = 'canon-g@test.local';
@@ -210,6 +210,80 @@ begin
     if v_bal <> 5 then raise exception 'T16 FAIL: aged key recharged'; end if;
     v_bal2 := public.consume_credits(v_v, 1, 'old-k', 'old-k');  -- replay: free
     if v_bal2 <> 5 then raise exception 'T16 FAIL: replay double-charged'; end if;
-    raise notice 'T11–T16 PASS: buckets, backfill, retry/refund, Dodo grants';
+
+    -- ── T17: replay identity includes the job reference ───────────────
+    -- Same key + same user + same amount + SAME job → free. Any differing
+    -- dimension conflicts (never a silent free ride for another job).
+    insert into auth.users (email) values ('canon-k@test.local') returning id into v_v;
+    insert into auth.users (email) values ('canon-l@test.local') returning id into v_other;
+    perform public.grant_credits(v_v, 5, 'purchase', 'seed', 'canon-seed-k', 'canon-key-k');
+    perform public.grant_credits(v_other, 5, 'purchase', 'seed', 'canon-seed-l', 'canon-key-l');
+    v_bal := public.consume_credits(v_v, 1, 'shared-k', 'job-one');   -- 6 -> 5
+    if v_bal <> 5 then raise exception 'T17 FAIL: first charge wrong'; end if;
+    v_bal := public.consume_credits(v_v, 1, 'shared-k', 'job-one');   -- identical: free
+    if v_bal <> 5 then raise exception 'T17 FAIL: identical replay charged'; end if;
+    begin
+        perform public.consume_credits(v_v, 1, 'shared-k', 'job-TWO');  -- other job
+        raise exception 'T17 FAIL: different reference accepted as replay';
+    exception when unique_violation then null;
+    end;
+    begin
+        perform public.consume_credits(v_v, 2, 'shared-k', 'job-one');  -- other amount
+        raise exception 'T17 FAIL: different amount accepted as replay';
+    exception when unique_violation then null;
+    end;
+    begin
+        perform public.consume_credits(v_other, 1, 'shared-k', 'job-one');  -- other user
+        raise exception 'T17 FAIL: cross-user key reuse accepted';
+    exception when unique_violation then null;
+    end;
+    select balance into v_bal from public.credit_accounts where user_id = v_v;
+    if v_bal <> 5 then raise exception 'T17 FAIL: conflicts moved money'; end if;
+
+    -- ── T18: refunds require keys; repeats are free; ×10 needs locks ────
+    insert into auth.users (email) values ('canon-m@test.local') returning id into v_v;
+    perform public.grant_credits(v_v, 10, 'purchase', 'seed', 'canon-seed-m', 'canon-key-m');
+    v_bal := public.refund_credits(v_v, 3, 'r', 'ref-m1', 'ref-m1');
+    if v_bal <> 14 then raise exception 'T18 FAIL: keyed refund wrong'; end if;
+    v_bal := public.refund_credits(v_v, 3, 'r', 'ref-m1', 'ref-m1');
+    if v_bal <> 14 then raise exception 'T18 FAIL: refund replay granted'; end if;
+    begin
+        perform public.refund_credits(v_v, 4, 'r', 'ref-m1', 'ref-m1');  -- same key, other amount
+        raise exception 'T18 FAIL: refund payload conflict accepted';
+    exception when unique_violation then null;
+    end;
+    begin
+        perform public.refund_credits(v_v, 3, 'r', null, 'x');  -- missing key
+        raise exception 'T18 FAIL: null-key refund accepted';
+    exception when raise_exception then null;
+    end;
+    begin
+        perform public.refund_credits(v_v, 3, 'r', '', 'x');  -- empty key
+        raise exception 'T18 FAIL: empty-key refund accepted';
+    exception when raise_exception then null;
+    end;
+    -- NOTE: true ×10 concurrency needs two psql sessions (advisory lock +
+    -- unique index decide the winner); the backend ×10 barrier test covers
+    -- the desktop contract. Sequential replays here prove no-double-grant.
+    select balance into v_bal from public.credit_accounts where user_id = v_v;
+    if v_bal <> 14 then raise exception 'T18 FAIL: balance drift'; end if;
+
+    -- ── T19: expired buckets never fund spending ───────────────────────
+    insert into auth.users (email) values ('canon-n@test.local') returning id into v_v;
+    insert into public.credit_buckets (bucket_id, user_id, kind, amount, expires_at)
+    values ('sub-old', v_v, 'subscription', 50, now() - interval '1 hour');
+    insert into public.credit_accounts (user_id, balance) values (v_v, 50)
+    on conflict (user_id) do nothing;
+    -- Stored balance says 50, but NOTHING is spendable: consume must refuse
+    -- without writing (proves reads must compute live, never trust stored).
+    begin
+        perform public.consume_credits(v_v, 1, 'exp-k', 'exp-k');
+        raise exception 'T19 FAIL: expired buckets funded a spend';
+    exception when raise_exception then null;
+    end;
+    select count(*) into v_bal from public.credit_transactions
+     where user_id = v_v and idempotency_key = 'exp-k';
+    if v_bal <> 0 then raise exception 'T19 FAIL: failed charge left a row'; end if;
+    raise notice 'T17–T19 PASS: reference-bound replay, keyed refunds, expiry-safe spend';
 end $$;
 rollback;
