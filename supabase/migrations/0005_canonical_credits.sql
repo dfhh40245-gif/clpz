@@ -30,17 +30,6 @@
 -- Owner action: run this file in the Supabase SQL editor (after 0001–0004),
 -- then redeploy the website.
 
--- ── 0. Strict ledger ordering for void comparisons ───────────────────
--- Refund-voided replay detection compares row ORDER, not wall time: calls
--- inside one transaction share now(), so created_at ties are normal (and
--- the SQL suites intentionally run whole flows in one txn). A sequence is
--- monotonic even there.
-alter table public.credit_transactions
-    add column if not exists seq bigserial;
--- The sequence needs explicit rights for the service role (same pattern as
--- the table grants below; Supabase mirrors this by default).
-grant usage, select on sequence public.credit_transactions_seq_seq to service_role;
-
 -- ── 1. Authoritative signup bonus ─────────────────────────────────────
 -- Canonical inaugural bonus: balance 1 + auditable ledger row + EXACTLY ONE
 -- spendable bucket. The bucket is load-bearing: all spending (0002
@@ -119,13 +108,16 @@ update public.credit_accounts a
    and a.balance = 0;
 
 -- ── 3. Atomic idempotent job charge ───────────────────────────────────
--- Product contract encoded: same key + same terms replays free (double-
--- submit protection); same key + different terms conflicts; insufficient
--- funds fail before any write; a refunded or >24 h-old key re-charges on
--- replay (mirrors the local ledger's refund-cache-delete and 24 h replay
--- expiry — a returned or stale debit retried is a NEW debit, never free
--- and never double). The RETRY BUTTON never calls this function at all
--- (free by construction); only keyed re-submissions reach it.
+-- Product contract (also stated in HANDOFF): the RETRY BUTTON never calls
+-- this function (free by construction — retries re-queue without charging).
+-- For keyed re-submissions: same key + same terms replays free (double-
+-- submit protection — a retried job never pays twice); same key +
+-- different terms conflicts (unique_violation, mapped to 409); insufficient
+-- funds fail before any write. Refunds do NOT void keys and keys do NOT
+-- expire: a returned debit retried under the same key stays free, exactly
+-- like the retry button. New attempts always use new keys and charge
+-- normally. The money-safe direction throughout: replays can never debit,
+-- conflicts can never misapply, failures never write.
 create or replace function public.consume_credits(
     p_user_id uuid,
     p_amount integer,
@@ -154,43 +146,22 @@ begin
     -- different keys) cannot jointly overspend.
     perform pg_advisory_xact_lock(hashtext('consume:' || p_user_id::text));
 
-    -- Same-key replay: identical payload → current balance, no second debit —
-    -- UNLESS the key's lifecycle ended, in which case the retry is a NEW
-    -- debit (never a free run, never a double charge). A lifecycle ends by:
-    --   (a) a later refund referencing the voided debit (mirrors the local
-    --       ledger, where a refund deletes the replay cache), or
-    --   (b) key age beyond 24 h (mirrors the local 24 h replay expiry).
-    -- Order uses the monotonic seq (NOT created_at: same-transaction calls
-    -- share now()). A voided key is released (set NULL — audit rows stay)
-    -- before the fresh debit below, so the unique key index never collides.
+    -- Same-key replay: identical payload → current balance, no second debit.
     -- Same key with different terms is always a conflict, never misapplied.
-    select user_id, amount, txn_type, external_ref, seq, created_at into v_existing
+    select user_id, amount, txn_type into v_existing
     from public.credit_transactions
     where idempotency_key = p_idempotency_key
     limit 1;
     if found then
-        if not (v_existing.user_id = p_user_id
-                and v_existing.amount = -p_amount
-                and v_existing.txn_type = 'spend') then
-            raise exception 'idempotency key % already used with a different payload', p_idempotency_key
-                  using errcode = 'unique_violation';
-        end if;
-        if not exists (
-            select 1 from public.credit_transactions r
-            where r.txn_type = 'refund'
-              and r.external_ref = v_existing.external_ref
-              and r.seq > v_existing.seq)
-           and v_existing.created_at > now() - interval '24 hours' then
+        if v_existing.user_id = p_user_id
+           and v_existing.amount = -p_amount
+           and v_existing.txn_type = 'spend' then
             select balance into v_balance
             from public.credit_accounts where user_id = p_user_id;
             return coalesce(v_balance, 0);
         end if;
-        update public.credit_transactions
-           set idempotency_key = null
-         where idempotency_key = p_idempotency_key
-           and user_id = p_user_id
-           and txn_type = 'spend';
-        -- Fall through and charge again below.
+        raise exception 'idempotency key % already used with a different payload', p_idempotency_key
+              using errcode = 'unique_violation';
     end if;
 
     -- Sufficiency is checked BEFORE any write (failed attempts leave no rows).
@@ -246,9 +217,9 @@ grant execute on function public.consume_credits(uuid, integer, text, text)
     to service_role;
 
 -- ── 4. Atomic idempotent reversal (failure refunds, Dodo reversals) ────
--- p_reference links the reversal to the voided debit (normally the job id
--- the original spend carried as external_ref): consume-replay treats a
--- refunded debit as void and re-charges the retry instead of running free.
+-- p_reference records which debit is being reversed (normally the job id)
+-- for audit; it carries no replay semantics — same-key refund replays are
+-- free no-ops via the idempotency guard below.
 create or replace function public.refund_credits(
     p_user_id uuid,
     p_amount integer,

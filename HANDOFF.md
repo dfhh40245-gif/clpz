@@ -1,6 +1,54 @@
-# CLPZ Session Handoff — 2026-09-27 (update 19: 0005 logic fixes + REAL pg execution)
+# CLPZ Session Handoff — 2026-09-27 (update 20: retry-free rule enforced, 0005 corrected)
 
-## THIS SESSION (update 19) — migration corrected, contracts executed on PostgreSQL
+## THIS SESSION (update 20) — owner correction accepted: no recharge rules
+The 24 h TTL recharge and refund-void recharge are REMOVED from 0005 (they
+were invented mechanics, not product policy). The explicit product rule,
+now stated in 0005 §3 and here:
+
+**RETRY/REPLAY CONTRACT: a retried job never pays twice.** The retry button
+never calls consume (free by construction). A keyed re-submission with
+identical terms replays free forever — including after a refund and
+regardless of key age. New attempts always use new keys and charge normally.
+Conflicts (same key, different terms) raise; insufficient funds fail
+pre-write. The only direction replication can err is user-favorable by at
+most one credit on decade-old refunded keys; overcharge and double-spend
+are structurally impossible (unique key index + advisory locks).
+
+### 20.1 Bugs fixed (same two as update 19, corrected design)
+- Signup trigger + backfill create exactly one `purchased` bucket each
+  (deterministic `signup:<uuid>` id, re-run safe) — display 1 AND spend 1.
+- `consume_credits` replay is now pure free-replay + conflict (seq/TTL/void
+  machinery deleted; no ordering column needed). `refund_credits` keeps its
+  audit reference param. Fulfillment responses still report only granted
+  amounts (`dodo.py` + `gumroad.py` race fix stands).
+
+### 20.2 Executed evidence (all green)
+- Real PostgreSQL (disposable pgserver): migrations 0001–0005 apply clean;
+  local_role T1–T8, cloud_device, desktop_login_links, canonical T6–T16
+  (bonus bucket+spendable, backfill+rerun, refunded-replay free, aged-key
+  free, Dodo buckets). Harness shims (roles, auth stand-in, grants) are
+  documented platform mirrors, never committed.
+- Backend canonical 12/12 (incl. same-key concurrency single-debit);
+  website 9/9 + tsc + eslint; libpg parse of all SQL files.
+- Full suite not re-run: zero backend product changes this round (tests +
+  SQL + HANDOFF only); last full run 509 + 1 pre-existing flake stands.
+
+### 20.3 Production safety verdict: YES, safe to run
+0005 remains unapplied anywhere (never ran in prod). It is forward-only,
+idempotent (IF NOT EXISTS / OR REPLACE / NOT EXISTS guards), granted
+minimally (service_role-only RPCs), and every behavior above EXECUTED
+against real PostgreSQL — not reviewed. Owner still runs it in the
+Supabase SQL editor (with 0003/0004), then `npx vercel --prod`. No
+production data touched by me.
+
+### Roadmap / owner actions (unchanged)
+SQL apply + redeploy; Cases A/B/C with real credentials; installer rebuild
+after auth passes; Dodo sandbox creds.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 19) — 0005 fixes, first pg execution (see below)
 The owner found two REAL bugs in 0005 (bonus/backfill wrote balance+ledger
 but no spendable bucket → display 1 / spend 0) and demanded the
 retry/refund contract be proven, not guessed. All fixed and EXECUTED.

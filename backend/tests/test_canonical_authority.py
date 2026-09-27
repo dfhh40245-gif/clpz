@@ -109,19 +109,16 @@ class _StubWebsite(BaseHTTPRequestHandler):
                     raise ConnectionError("response lost after commit")
                 prior = next((e for e in S.ledger
                               if e["kind"] == "spend" and e["key"] == key), None)
-                if prior is not None:
-                    # A later refund voids the replay (mirrors the SQL rule):
-                    # the retry re-charges instead of running free.
-                    voided = any(e["kind"] == "refund" and e["ref"] == prior["ref"]
-                                 for e in S.ledger)
-                    if not voided:
-                        return self._send(200, {"ok": True, "balance": S.balances[S.account_email]})
-                email = S.account_email
-                if S.balances.get(email, 0) < amount:
-                    return self._send(402, {"error": "insufficient", "balance": S.balances.get(email, 0)})
-                S.balances[email] -= amount
-                S.used_keys.add(key)
-                S.ledger.append({"kind": "spend", "key": key, "ref": ref, "amount": -amount})
+                # Product contract: replays stay free even after a refund
+                # (retry of the same job never pays twice). New attempts use
+                # new keys and charge normally.
+                if prior is None:
+                    email = S.account_email
+                    if S.balances.get(email, 0) < amount:
+                        return self._send(402, {"error": "insufficient", "balance": S.balances.get(email, 0)})
+                    S.balances[email] -= amount
+                    S.used_keys.add(key)
+                    S.ledger.append({"kind": "spend", "key": key, "ref": ref, "amount": -amount})
                 return self._send(200, {"ok": True, "balance": S.balances[S.account_email]})
         if self.path == "/api/desktop/credits/refund":
             key, amount = data.get("idempotency_key", ""), data.get("amount", 0)
@@ -439,13 +436,16 @@ def test_charge_response_lost_refunds_proven_debit(app_client, stub_website, mon
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "lost-1"})
     assert r.status_code == 200, r.text[:200]
-    assert _StubWebsite.balances["canon@example.com"] == 3
+    # Refunded + free retry: the single committed debit was returned, and
+    # the replay cost nothing further.
+    assert _StubWebsite.balances["canon@example.com"] == 4
+    spends = [t for t in _StubWebsite.ledger if t["kind"] == "spend"]
+    assert len(spends) == 1, spends
 
 
-def test_refunded_debit_recharges_on_retry(app_client, stub_website, monkeypatch, tiny_mp4):
-    """Refunded-then-retried job pays again (no free run): the refund voids
-    the charge key's replay value, mirroring the local ledger's cache delete.
-    """
+def test_refunded_debit_replays_free(app_client, stub_website, monkeypatch, tiny_mp4):
+    """Refunded-then-retried key stays free (retry contract): no recharge,
+    no double charge. New attempts use new keys."""
     import jobs as _jobs
     _StubWebsite.balances["canon@example.com"] = 2
     _link(app_client, stub_website)
@@ -462,14 +462,16 @@ def test_refunded_debit_recharges_on_retry(app_client, stub_website, monkeypatch
     _credits.refund("canon-local-uid", 1, related_id=jid, reason="pipeline failed")
     assert _StubWebsite.balances["canon@example.com"] == 2
     # Same submission key retries AFTER the local job mapping lapses (e.g.
-    # the 24 h cleanup): the voided key re-charges instead of running free.
+    # the 24 h cleanup): still free, exactly like the retry button.
     import database as _db
     _db.delete_idempotency_jobs_by_job(jid)
     files = {"file": ("v.mp4", tiny_mp4, "video/mp4")}
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "void-1"})
     assert r.status_code == 200, r.text[:200]
-    assert _StubWebsite.balances["canon@example.com"] == 1
+    assert _StubWebsite.balances["canon@example.com"] == 2
+    spends = [t for t in _StubWebsite.ledger if t["kind"] == "spend"]
+    assert len(spends) == 1, spends
 
 
 def test_unproven_charge_never_refunded(app_client, stub_website, monkeypatch, tiny_mp4):

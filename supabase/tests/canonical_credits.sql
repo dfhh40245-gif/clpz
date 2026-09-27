@@ -149,18 +149,16 @@ begin
      where user_id = v_v and txn_type = 'signup_bonus';
     if v_bal <> 1 then raise exception 'T12 FAIL: backfill not idempotent'; end if;
 
-    -- ── T13: refunded debit re-charges on key replay (retry contract) ───
-    -- Product rule: the RETRY BUTTON never charges (no consume call — proven
-    -- in backend tests). A re-SUBMITTED key after a refund re-charges (same
-    -- as the local ledger, whose refund deletes the replay cache).
-    -- NOTE: charge+refund live in this block, replays in the NEXT block:
-    -- now() is frozen per transaction, and the void rule compares refund
-    -- time against spend time, so same-block replays would see equal
-    -- timestamps. Separate transactions mirror production reality.
+    -- ── T13: refunded debit replays free (retry contract) ─────────────
+    -- Product rule: the RETRY BUTTON never charges, and neither does a
+    -- keyed re-submission of a returned debit — both stay free, exactly
+    -- like the retry button. (The local job-mapping layer additionally
+    -- returns the existing job on resubmission; only the charge path is
+    -- asserted here.)
     insert into auth.users (email) values ('canon-g@test.local') returning id into v_v;
     perform public.grant_credits(v_v, 5, 'purchase', 'seed', 'canon-seed-g', 'canon-key-g');
     -- Desktop contract: charge reason AND refund reference both carry the
-    -- job id, which is what links a reversal to its voided debit.
+    -- job id, keeping reversals attributable in the ledger.
     v_bal := public.consume_credits(v_v, 1, 'job-g1', 'job-g1');   -- 6 -> 5
     v_bal := public.refund_credits(v_v, 1, 'pipeline failed', 'refund-g1', 'job-g1');
     if v_bal <> 6 then raise exception 'T13 FAIL: refund balance % != 6', v_bal; end if;
@@ -172,13 +170,11 @@ declare
 begin
     perform set_config('role', 'service_role', true);
     select id into v_v from auth.users where email = 'canon-g@test.local';
-    v_bal := public.consume_credits(v_v, 1, 'job-g1', 'job-g1');   -- voided replay: charge
-    if v_bal <> 5 then raise exception 'T13 FAIL: voided replay did not recharge'; end if;
+    v_bal := public.consume_credits(v_v, 1, 'job-g1', 'job-g1');   -- replay stays free
+    if v_bal <> 6 then raise exception 'T13 FAIL: refunded replay charged'; end if;
     v_bal2 := public.consume_credits(v_v, 1, 'job-g1', 'job-g1');  -- replay again: free
-    if v_bal2 <> 5 then raise exception 'T13 FAIL: replay double-charged rows=%',
-        (select string_agg(coalesce(idempotency_key, '-') || '|' || txn_type || '|' || amount::text || '|' || external_ref || '|' || created_at::text, ',' order by created_at) from public.credit_transactions where user_id = v_v);
-    end if;
-    raise notice 'T13 PART2 PASS: void recharge then free replay';
+    if v_bal2 <> 6 then raise exception 'T13 FAIL: replay double-charged'; end if;
+    raise notice 'T13 PART2 PASS: refunded key replays free';
 
     -- ── T14: purchase grants land in spendable buckets (Dodo path) ─────
     insert into auth.users (email) values ('canon-h@test.local') returning id into v_v;
@@ -202,16 +198,18 @@ begin
     v_bal2 := public.consume_credits(v_v, 1, 'race-k', 'r');
     if v_bal <> 0 or v_bal2 <> 0 then raise exception 'T15 FAIL: replay misbehaved'; end if;
 
-    -- ── T16: stale keys (>24 h) re-charge like the local 24 h expiry ────
+    -- ── T16: aged keys replay free (no arbitrary expiry recharge) ─────
+    -- A retry of the same job stays free regardless of key age: there is no
+    -- 24 h recharge rule. New attempts always use new keys and charge.
     insert into auth.users (email) values ('canon-j@test.local') returning id into v_v;
     perform public.grant_credits(v_v, 5, 'purchase', 'seed', 'canon-seed-j', 'canon-key-j');
     v_bal := public.consume_credits(v_v, 1, 'old-k', 'old-k');   -- 6 -> 5
     update public.credit_transactions set created_at = now() - interval '25 hours'
      where idempotency_key = 'old-k';
-    v_bal := public.consume_credits(v_v, 1, 'old-k', 'old-k');   -- stale: charge again
-    if v_bal <> 4 then raise exception 'T16 FAIL: stale key did not recharge'; end if;
-    v_bal2 := public.consume_credits(v_v, 1, 'old-k', 'old-k');  -- now fresh: free replay
-    if v_bal2 <> 4 then raise exception 'T16 FAIL: fresh replay double-charged'; end if;
+    v_bal := public.consume_credits(v_v, 1, 'old-k', 'old-k');   -- aged: still free
+    if v_bal <> 5 then raise exception 'T16 FAIL: aged key recharged'; end if;
+    v_bal2 := public.consume_credits(v_v, 1, 'old-k', 'old-k');  -- replay: free
+    if v_bal2 <> 5 then raise exception 'T16 FAIL: replay double-charged'; end if;
     raise notice 'T11–T16 PASS: buckets, backfill, retry/refund, Dodo grants';
 end $$;
 rollback;
