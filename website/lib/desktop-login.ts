@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 // Self-contained primitives (mirroring lib/cloud-device.ts, which plain
 // node:test cannot resolve via extensionless imports): sha256 hex digests
-// for states at rest, and the shared opaque-secret shape shared with the
-// desktop backend's minted states.
+// for states at rest, the shared opaque-secret shape, and server-minted
+// device tokens (base64url 43 chars — matches the desktop's token shape
+// and hashes to hex64 for the sessions table).
 export const DESKTOP_LOGIN_TTL_SECONDS = 600;
 
 export function digestState(value: string): string {
@@ -12,6 +13,10 @@ export function digestState(value: string): string {
 
 export function validState(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{32,128}$/.test(value);
+}
+
+export function newDesktopToken(): string {
+  return randomBytes(32).toString("base64url");
 }
 
 export type ApprovalDb = {

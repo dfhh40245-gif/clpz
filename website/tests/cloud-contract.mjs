@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { digest, newSecret, validSecret, sameOriginPost } from "../lib/cloud-device.ts";
 import { readCloudAccount } from "../lib/cloud-account.ts";
 import { approveDesktopLogin } from "../lib/desktop-login.ts";
+import { newDesktopToken } from "../lib/desktop-login.ts";
 import { bearerToken, resolveDeviceUser, validDeviceToken } from "../lib/desktop-auth.ts";
 import { allowedProduct, dodoStatus, normalizeDodo, verifyDodoSignature } from "../lib/dodo-webhook.ts";
 
@@ -39,9 +40,13 @@ test("desktop login states use the same unguessable shape as device secrets", ()
 test("desktop login claim/redeem share the hashed-state, burn-once contract", () => {
   // Both endpoints key rows by sha256(state); the redeem burns on read, so a
   // replayed approval and an unknown state are indistinguishable (401).
+  // Device tokens are server-minted base64url (desktop token shape).
   const state = newSecret();
   assert.equal(digest(state).length, 64);
   assert.ok(/^[a-f0-9]{64}$/.test(digest(state)));
+  const token = newDesktopToken();
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(token));
+  assert.notEqual(newDesktopToken(), token);
 });
 
 function fakeApprovalDb(rows, fail = false) {

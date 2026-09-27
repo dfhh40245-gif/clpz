@@ -1,6 +1,57 @@
-# CLPZ Session Handoff — 2026-09-27 (update 18: ONE authoritative credit system)
+# CLPZ Session Handoff — 2026-09-27 (update 19: 0005 logic fixes + REAL pg execution)
 
-## THIS SESSION (update 18) — Supabase is the single spend authority
+## THIS SESSION (update 19) — migration corrected, contracts executed on PostgreSQL
+The owner found two REAL bugs in 0005 (bonus/backfill wrote balance+ledger
+but no spendable bucket → display 1 / spend 0) and demanded the
+retry/refund contract be proven, not guessed. All fixed and EXECUTED.
+
+### 19.1 Bugs fixed in 0005 (unapplied file only — production untouched)
+- Signup trigger + backfill now create exactly one `purchased` bucket each
+  (deterministic `signup:<uuid>` id); backfill additionally guards on the
+  bucket for safe reruns. Without this, `spend_credits`/consume (which sum
+  buckets) would see 0 spendable for a "1-credit" user.
+- Refund/replay semantics now match the LOCAL ledger exactly (traced in
+  `database.py`, not guessed): same-key replay is free; a refund VOIDS the
+  key (released via NULL, audit rows stay) so a re-submitted key re-charges;
+  keys older than 24 h likewise recharge (local replay expiry); conflicts
+  still raise. Ordering uses monotonic `seq` (new column + grant), NOT
+  `created_at` — same-transaction calls share `now()`. The retry BUTTON
+  never charges in either system (no consume call — backend-tested).
+- Refund RPC takes an optional void-link reference; desktop passes the job
+  id on both sides (verified consistent through the real code path).
+- Fulfillment responses report only actually-granted credits (race fix, also
+  applied to `gumroad.py`).
+
+### 19.2 REAL PostgreSQL execution (not mocks, not parses)
+No local pg existed: installed `pgserver` + `pglast` (venv-only, uncommitted
+harness deleted after). All four SQL suites EXECUTED green on disposable
+PostgreSQL: migrations 0001–0005 apply clean; local_role T1–T8 (with
+bonus-aware expectations); cloud_device + desktop_login links; canonical
+T6–T16 (bonus bucket+spendable, backfill+rerun, void-recharge, TTL recharge,
+Dodo buckets). Two harness-only shims (md5-shape crypto stand-ins, Supabase
+platform grants/roles) are documented in-test as non-repo. pglast parses
+all 9 SQL files clean.
+
+### 19.3 Verification status
+- SQL suites: EXECUTED green locally (needs CI Supabase run + owner SQL
+  apply to count as production-done).
+- Backend: canonical 12/12 (incl. same-key concurrency), focused 283,
+  website 9/9 + tsc + eslint; full suite 509 + 1 pre-existing flake
+  (deadline, 3/3 standalone, no cascade).
+- NOT done: production SQL apply, Vercel redeploy of the changed redeem
+  route, real-account retest, installer rebuild (backend changed → current
+  public build predates this), Dodo sandbox.
+
+### Roadmap / owner actions
+(1) Run 0003/0004/0005 SQL in Supabase dashboard (service-role env present
+since update 17); (2) `npx vercel --prod`; (3) Cases A/B/C + real-account
+credit check (expect 1/1, single bonus); (4) rebuild + reinstall + publish
+installer after auth passes; (5) Dodo sandbox creds.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 18) — single authority (see below)
 Same user, same identity, same balance on website and desktop. No invented
 second system: every new server path extends the existing Supabase schema,
 cloud-device sessions, and Gumroad-ping fulfillment patterns.

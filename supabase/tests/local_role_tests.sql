@@ -35,6 +35,8 @@ grant usage on schema public to anon, authenticated, service_role;
 -- ── Fixture users (bypass auth.users via the profile trigger's absence) ─
 -- In a real Supabase project auth.users is managed by Auth; locally we
 -- create a minimal stand-in table so FKs resolve, or reuse existing auth.
+-- Rows are inserted idempotently (the table may pre-exist with or without
+-- rows depending on the harness), so every environment converges.
 do $$
 begin
     if not exists (select 1 from information_schema.tables
@@ -46,10 +48,11 @@ begin
             raw_user_meta_data jsonb not null default '{}'::jsonb,
             created_at timestamptz not null default now()
         );
-        insert into auth.users (email) values
-            ('user-a@test.local'), ('user-b@test.local');
     end if;
 end $$;
+insert into auth.users (email) values
+    ('user-a@test.local'), ('user-b@test.local')
+on conflict (email) do nothing;
 
 -- Local stand-ins have no auth.uid() context; tests below SET ROLE and use
 -- request.jwt.claim.sub via set_config to emulate Supabase's GUC-backed
@@ -73,11 +76,12 @@ begin
     perform public.grant_credits(v_a, 10, 'purchase', 'seed-a', 'ref-a', 'seed-key-a');
     perform public.grant_credits(v_b, 99, 'purchase', 'seed-b', 'ref-b', 'seed-key-b');
 
-    -- user A reads their own transactions (allowed)…
+    -- user A reads their own transactions (allowed: the canonical signup
+    -- bonus row plus the seed grant)…
     perform set_config('role', 'authenticated', true);
     perform set_config('request.jwt.claim.sub', v_a::text, true);
     select count(*) into v_leak from public.credit_transactions where user_id = v_a;
-    if v_leak <> 1 then raise exception 'T1 FAIL: A cannot read own rows'; end if;
+    if v_leak <> 2 then raise exception 'T1 FAIL: A cannot read own rows'; end if;
 
     -- …but sees none of B's rows.
     select count(*) into v_leak from public.credit_transactions where user_id = v_b;
@@ -223,6 +227,8 @@ begin
     perform set_config('role', 'service_role', true);
 
     -- Fresh user: seed 10 subscription credits (expire) + 10 purchased.
+    -- (0005 trigger already gave the 1-credit purchased signup bucket, and
+    -- earlier blocks granted 10 + 5 purchased, so purchased starts at 26.)
     perform public.grant_credits(v_a, 10, 'subscription', 'sub', 'sub-ref', 'sub-key');
     perform public.grant_credits(v_a, 10, 'purchase', 'pur', 'pur-ref', 'pur-key');
 
@@ -234,7 +240,7 @@ begin
     select coalesce(sum(amount), 0) into v_left_pur from public.credit_buckets
     where user_id = v_a and kind = 'purchased';
 
-    if v_left_sub <> 0 or v_left_pur <> 8 then
+    if v_left_sub <> 0 or v_left_pur <> 24 then
         raise exception 'T6 FAIL: spend order wrong (sub=%, pur=%)', v_left_sub, v_left_pur;
     end if;
     raise notice 'T6 PASS: subscription credits spent before purchased';

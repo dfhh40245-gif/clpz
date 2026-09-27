@@ -8,7 +8,7 @@ alter role service_role bypassrls;
 begin;
 do $$
 declare
-    v_u uuid; v_v uuid; v_bal int; v_bal2 int; v_row record;
+    v_u uuid; v_v uuid; v_bal int; v_bal2 int; v_row record; v_email text;
 begin
     perform set_config('role', 'service_role', true);
 
@@ -27,7 +27,12 @@ begin
 
     -- ── T7: consume is atomic, sufficient, idempotent ──────────────
     perform public.grant_credits(v_u, 10, 'purchase', 'seed', 'canon-seed-1', 'canon-key-1');
-    -- balance is now 1 + 10 = 11
+    -- balance is now 1 + 10 = 11; buckets hold the same spendable total
+    select balance into v_bal from public.credit_accounts where user_id = v_u;
+    if v_bal <> 11 then raise exception 'T7 FAIL: seeded balance % != 11', v_bal; end if;
+    select coalesce(sum(amount), 0) into v_bal2 from public.credit_buckets
+     where user_id = v_u and (kind = 'purchased' or expires_at is null or expires_at > now());
+    if v_bal2 <> 11 then raise exception 'T7 FAIL: buckets % != balance 11', v_bal2; end if;
     v_bal := public.consume_credits(v_u, 4, 'job-aaa', 'forge job-aaa');
     if v_bal <> 7 then raise exception 'T7 FAIL: after consume balance % != 7', v_bal; end if;
     -- exact replay: no second debit
@@ -66,28 +71,147 @@ begin
     v_bal2 := public.refund_credits(v_u, 4, 'pipeline failed job-aaa', 'refund-joba');
     if v_bal2 <> 4 then raise exception 'T9 FAIL: refund replay changed balance'; end if;
 
-    -- ── T10: desktop redeem burns + mints a device token ────────────
+    -- ── T10: desktop redeem burns + mints a device session ────────────
     insert into auth.users (email) values ('canon-d@test.local') returning id into v_v;
     insert into public.desktop_login_links (state_hash, email, user_id, expires_at)
     values (repeat('b', 64), 'canon-d@test.local', v_v, now() + interval '10 minutes');
-    select * into v_row from public.redeem_desktop_login(repeat('b', 64));
-    if v_row.email is distinct from 'canon-d@test.local' then
+    select public.redeem_desktop_login(repeat('b', 64), repeat('e', 64)) into v_email;
+    if v_email is distinct from 'canon-d@test.local' then
         raise exception 'T10 FAIL: redeem email wrong';
-    end if;
-    if v_row.device_token !~ '^[a-f0-9]{64}$' then
-        raise exception 'T10 FAIL: device token malformed';
     end if;
     select count(*) into v_bal from public.cloud_device_sessions
      where user_id = v_v and revoked_at is null and expires_at > now();
     if v_bal <> 1 then raise exception 'T10 FAIL: device session not minted'; end if;
     -- replay of the burned approval returns nothing
-    select count(*) into v_bal from public.redeem_desktop_login(repeat('b', 64));
-    if v_bal <> 0 then raise exception 'T10 FAIL: burned approval replayed'; end if;
+    select public.redeem_desktop_login(repeat('b', 64), repeat('e', 64)) into v_email;
+    if v_email is not null then raise exception 'T10 FAIL: burned approval replayed'; end if;
     -- unknown / malformed states return nothing
-    select count(*) into v_bal from public.redeem_desktop_login(repeat('d', 64));
-    if v_bal <> 0 then raise exception 'T10 FAIL: unknown state accepted'; end if;
-    select count(*) into v_bal from public.redeem_desktop_login('nope');
-    if v_bal <> 0 then raise exception 'T10 FAIL: malformed state accepted'; end if;
+    select public.redeem_desktop_login(repeat('d', 64), repeat('e', 64)) into v_email;
+    if v_email is not null then raise exception 'T10 FAIL: unknown state accepted'; end if;
+    select public.redeem_desktop_login('nope', repeat('e', 64)) into v_email;
+    if v_email is not null then raise exception 'T10 FAIL: malformed state accepted'; end if;
     raise notice 'T6–T10 PASS: canonical credit authority holds';
+
+    -- ── T11: bonus bucket is spendable; balance == bucket total ────────
+    -- A fresh bonus-only user displays 1 AND can spend 1 (the reported bug
+    -- was display-without-spendability).
+    insert into auth.users (email) values ('canon-e@test.local') returning id into v_v;
+    select balance into v_bal from public.credit_accounts where user_id = v_v;
+    select coalesce(sum(amount), 0) into v_bal2 from public.credit_buckets
+     where user_id = v_v and (kind = 'purchased' or expires_at is null or expires_at > now());
+    if v_bal <> 1 or v_bal2 <> 1 then
+        raise exception 'T11 FAIL: new user balance % / buckets % (want 1/1)', v_bal, v_bal2;
+    end if;
+    v_bal := public.consume_credits(v_v, 1, 'bonus-spend-1', 'forge');
+    if v_bal <> 0 then raise exception 'T11 FAIL: bonus not spendable'; end if;
+    select balance into v_bal from public.credit_accounts where user_id = v_v;
+    if v_bal <> 0 then raise exception 'T11 FAIL: balance/bucket drift'; end if;
+
+    -- ── T12: backfill is safe + re-runnable, then spendable ────────────
+    -- Simulate a legacy user by removing the trigger-seeded rows (as if the
+    -- user predated 0005), then re-run the backfill statements verbatim.
+    insert into auth.users (email) values ('canon-f@test.local') returning id into v_v;
+    delete from public.credit_buckets where user_id = v_v;
+    delete from public.credit_transactions where user_id = v_v;
+    update public.credit_accounts set balance = 0 where user_id = v_v;
+    -- rerun = the exact backfill predicates from 0005 (copy, not reference)
+    insert into public.credit_transactions
+        (user_id, amount, txn_type, description, external_ref)
+    select v_v, 1, 'signup_bonus', 'Welcome bonus (backfill)', 'signup:' || v_v::text
+    where coalesce((select balance from public.credit_accounts where user_id = v_v), 0) = 0
+      and not exists (select 1 from public.credit_transactions t
+                      where t.user_id = v_v and t.txn_type = 'signup_bonus')
+      and not exists (select 1 from public.credit_transactions t
+                      where t.user_id = v_v and t.amount > 0);
+    insert into public.credit_buckets (bucket_id, user_id, kind, amount, expires_at)
+    select 'signup:' || v_v::text, v_v, 'purchased', 1, null
+    where coalesce((select balance from public.credit_accounts where user_id = v_v), 0) = 0
+      and exists (select 1 from public.credit_transactions t
+                  where t.user_id = v_v and t.txn_type = 'signup_bonus'
+                    and t.description = 'Welcome bonus (backfill)')
+      and not exists (select 1 from public.credit_buckets b
+                      where b.bucket_id = 'signup:' || v_v::text and b.user_id = v_v);
+    update public.credit_accounts set balance = 1, updated_at = now()
+     where user_id = v_v and balance = 0
+       and exists (select 1 from public.credit_transactions t
+                   where t.user_id = v_v and t.txn_type = 'signup_bonus'
+                     and t.description = 'Welcome bonus (backfill)');
+    select balance into v_bal from public.credit_accounts where user_id = v_v;
+    select coalesce(sum(amount), 0) into v_bal2 from public.credit_buckets
+     where user_id = v_v and (kind = 'purchased' or expires_at is null or expires_at > now());
+    if v_bal <> 1 or v_bal2 <> 1 then
+        raise exception 'T12 FAIL: backfilled % / % (want 1/1)', v_bal, v_bal2;
+    end if;
+    v_bal := public.consume_credits(v_v, 1, 'backfill-spend-1', 'forge');
+    if v_bal <> 0 then raise exception 'T12 FAIL: backfilled bonus not spendable'; end if;
+    -- second backfill pass changes nothing (no second bonus, no new bucket)
+    select count(*) into v_bal from public.credit_transactions
+     where user_id = v_v and txn_type = 'signup_bonus';
+    if v_bal <> 1 then raise exception 'T12 FAIL: backfill not idempotent'; end if;
+
+    -- ── T13: refunded debit re-charges on key replay (retry contract) ───
+    -- Product rule: the RETRY BUTTON never charges (no consume call — proven
+    -- in backend tests). A re-SUBMITTED key after a refund re-charges (same
+    -- as the local ledger, whose refund deletes the replay cache).
+    -- NOTE: charge+refund live in this block, replays in the NEXT block:
+    -- now() is frozen per transaction, and the void rule compares refund
+    -- time against spend time, so same-block replays would see equal
+    -- timestamps. Separate transactions mirror production reality.
+    insert into auth.users (email) values ('canon-g@test.local') returning id into v_v;
+    perform public.grant_credits(v_v, 5, 'purchase', 'seed', 'canon-seed-g', 'canon-key-g');
+    -- Desktop contract: charge reason AND refund reference both carry the
+    -- job id, which is what links a reversal to its voided debit.
+    v_bal := public.consume_credits(v_v, 1, 'job-g1', 'job-g1');   -- 6 -> 5
+    v_bal := public.refund_credits(v_v, 1, 'pipeline failed', 'refund-g1', 'job-g1');
+    if v_bal <> 6 then raise exception 'T13 FAIL: refund balance % != 6', v_bal; end if;
+    raise notice 'T13 PART1 PASS: charge and refund recorded';
+end $$;
+do $$
+declare
+    v_v uuid; v_bal int; v_bal2 int;
+begin
+    perform set_config('role', 'service_role', true);
+    select id into v_v from auth.users where email = 'canon-g@test.local';
+    v_bal := public.consume_credits(v_v, 1, 'job-g1', 'job-g1');   -- voided replay: charge
+    if v_bal <> 5 then raise exception 'T13 FAIL: voided replay did not recharge'; end if;
+    v_bal2 := public.consume_credits(v_v, 1, 'job-g1', 'job-g1');  -- replay again: free
+    if v_bal2 <> 5 then raise exception 'T13 FAIL: replay double-charged rows=%',
+        (select string_agg(coalesce(idempotency_key, '-') || '|' || txn_type || '|' || amount::text || '|' || external_ref || '|' || created_at::text, ',' order by created_at) from public.credit_transactions where user_id = v_v);
+    end if;
+    raise notice 'T13 PART2 PASS: void recharge then free replay';
+
+    -- ── T14: purchase grants land in spendable buckets (Dodo path) ─────
+    insert into auth.users (email) values ('canon-h@test.local') returning id into v_v;
+    perform public.grant_credits(v_v, 50, 'purchase', 'Dodo pack', 'dodo:pay-1', 'dodo-key-1');
+    select coalesce(sum(amount), 0) into v_bal from public.credit_buckets
+     where user_id = v_v and kind = 'purchased';
+    if v_bal <> 51 then raise exception 'T14 FAIL: purchased buckets % != 51', v_bal; end if;
+    v_bal := public.consume_credits(v_v, 50, 'pack-spend-1', 'forge');
+    if v_bal <> 1 then raise exception 'T14 FAIL: purchased credits not spendable'; end if;
+
+    -- ── T15: two sessions racing one credit (CI: run concurrently) ─────
+    -- Single-session form asserts the guard both racers hit; the TRUE
+    -- concurrency proof requires two concurrent psql sessions running:
+    --   session A: select public.consume_credits('<uid>', 1, 'race-k', 'r');
+    --   session B: (same call while A is open)
+    -- exactly one commits a debit; the other sees insufficient/replay.
+    -- The advisory lock + unique key index make the loser deterministic.
+    -- Here: sequential proof that the second identical call is a free replay.
+    insert into auth.users (email) values ('canon-i@test.local') returning id into v_v;
+    v_bal := public.consume_credits(v_v, 1, 'race-k', 'r');
+    v_bal2 := public.consume_credits(v_v, 1, 'race-k', 'r');
+    if v_bal <> 0 or v_bal2 <> 0 then raise exception 'T15 FAIL: replay misbehaved'; end if;
+
+    -- ── T16: stale keys (>24 h) re-charge like the local 24 h expiry ────
+    insert into auth.users (email) values ('canon-j@test.local') returning id into v_v;
+    perform public.grant_credits(v_v, 5, 'purchase', 'seed', 'canon-seed-j', 'canon-key-j');
+    v_bal := public.consume_credits(v_v, 1, 'old-k', 'old-k');   -- 6 -> 5
+    update public.credit_transactions set created_at = now() - interval '25 hours'
+     where idempotency_key = 'old-k';
+    v_bal := public.consume_credits(v_v, 1, 'old-k', 'old-k');   -- stale: charge again
+    if v_bal <> 4 then raise exception 'T16 FAIL: stale key did not recharge'; end if;
+    v_bal2 := public.consume_credits(v_v, 1, 'old-k', 'old-k');  -- now fresh: free replay
+    if v_bal2 <> 4 then raise exception 'T16 FAIL: fresh replay double-charged'; end if;
+    raise notice 'T11–T16 PASS: buckets, backfill, retry/refund, Dodo grants';
 end $$;
 rollback;

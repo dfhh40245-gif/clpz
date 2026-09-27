@@ -488,3 +488,31 @@ def test_unproven_charge_never_refunded(app_client, stub_website, monkeypatch, t
     assert r.status_code == 200, r.text[:200]
     assert [t for t in _StubWebsite.ledger if t["kind"] == "refund"] == refunds_before
     assert _StubWebsite.balances["canon@example.com"] == 3
+
+
+def test_same_key_concurrency_single_debit(app_client, stub_website):
+    """N threads, SAME key, 1 credit: the canonical ledger holds exactly one
+    spend row and the balance drops exactly once (provider-serialized)."""
+    import credits as _credits
+    _StubWebsite.balances["canon@example.com"] = 1
+    _link(app_client, stub_website)
+    barrier = threading.Barrier(6)
+    results = []
+
+    def charge():
+        barrier.wait()
+        try:
+            results.append(_credits.check_and_charge("canon-local-uid", 1,
+                                                     related_id="samekey-job"))
+        except Exception as exc:  # noqa: BLE001
+            results.append(exc)
+
+    threads = [threading.Thread(target=charge) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not [r for r in results if isinstance(r, Exception)], results[:1]
+    spends = [t for t in _StubWebsite.ledger
+              if t["kind"] == "spend" and t["key"] == "samekey-job"]
+    assert len(spends) == 1, spends
+    assert _StubWebsite.balances["canon@example.com"] == 0
+    assert _local_ledger_rows() == []
