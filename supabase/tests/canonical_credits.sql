@@ -247,6 +247,13 @@ begin
     if v_bal <> 14 then raise exception 'T18 FAIL: keyed refund wrong'; end if;
     v_bal := public.refund_credits(v_v, 3, 'r', 'ref-m1', 'ref-m1');
     if v_bal <> 14 then raise exception 'T18 FAIL: refund replay granted'; end if;
+    v_bal := public.refund_credits(v_v, 3, 'other-reason', 'ref-m1', 'ref-m1');
+    if v_bal <> 14 then raise exception 'T18 FAIL: reason-only redelivery charged'; end if;
+    begin
+        perform public.refund_credits(v_v, 3, 'r', 'ref-m1', 'OTHER-REF');  -- same key, other reference
+        raise exception 'T18 FAIL: different reference accepted as replay';
+    exception when unique_violation then null;
+    end;
     begin
         perform public.refund_credits(v_v, 4, 'r', 'ref-m1', 'ref-m1');  -- same key, other amount
         raise exception 'T18 FAIL: refund payload conflict accepted';

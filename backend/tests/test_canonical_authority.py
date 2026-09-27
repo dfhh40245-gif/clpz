@@ -145,11 +145,18 @@ class _StubWebsite(BaseHTTPRequestHandler):
             if not key or not isinstance(amount, int) or amount < 1:
                 return self._send(400, {"error": "bad request"})
             with S.lock:
-                if key not in S.used_keys:
-                    S.balances[S.account_email] = S.balances.get(S.account_email, 0) + amount
-                    S.used_keys.add(key)
-                    S.ledger.append({"kind": "refund", "key": key, "ref": ref,
-                                     "amount": amount})
+                prior = next((e for e in S.ledger
+                              if e["kind"] == "refund" and e["key"] == key), None)
+                # Same identity (key+user+amount+reference) replays free;
+                # any differing dimension conflicts (mirrors the SQL rule).
+                if prior is not None:
+                    if prior["ref"] != ref:
+                        return self._send(409, {"error": "conflict"})
+                    return self._send(200, {"ok": True, "balance": S.balances[S.account_email]})
+                S.balances[S.account_email] = S.balances.get(S.account_email, 0) + amount
+                S.used_keys.add(key)
+                S.ledger.append({"kind": "refund", "key": key, "ref": ref,
+                                 "amount": amount})
                 return self._send(200, {"ok": True, "balance": S.balances[S.account_email]})
         return self._send(404, {"error": "nope"})
 
@@ -468,6 +475,20 @@ def test_refund_without_key_rejected_and_concurrent_once(app_client, stub_websit
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert not [r for r in results if isinstance(r, Exception)], results[:1]
+    assert _StubWebsite.balances["canon@example.com"] == 5
+    assert sum(1 for t in _StubWebsite.ledger if t["kind"] == "refund") == 1
+
+
+def test_refund_same_key_different_reference_conflicts(app_client, stub_website):
+    """Same refund key for a different reference conflicts (mirrors the 0006
+    rule); the identical refund replays free."""
+    import website_authority as _wa
+    _StubWebsite.balances["canon@example.com"] = 0
+    _link(app_client, stub_website)
+    assert _wa.refund(5, "ref-k1", reason="r", reference="job-1") == 5
+    assert _wa.refund(5, "ref-k1", reason="r", reference="job-1") == 5
+    with __import__("pytest").raises(_wa.Conflict):
+        _wa.refund(5, "ref-k1", reason="r", reference="job-2")
     assert _StubWebsite.balances["canon@example.com"] == 5
     assert sum(1 for t in _StubWebsite.ledger if t["kind"] == "refund") == 1
 

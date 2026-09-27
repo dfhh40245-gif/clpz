@@ -1,6 +1,44 @@
-# CLPZ Session Handoff — 2026-09-27 (update 21: three 0005 flaws fixed + executed)
+# CLPZ Session Handoff — 2026-09-27 (update 22: 0006 refund replay-identity fix)
 
-## THIS SESSION (update 21) — review-found flaws in unapplied 0005, all fixed
+## THIS SESSION (update 22) — one bug, one forward migration, executed proof
+Review found `refund_credits()` replay identity ignored the reference: same
+key + same user + same amount for a DIFFERENT refund was replayed free.
+0005 was already applied to production, so it is preserved untouched — the
+fix is new `supabase/migrations/0006_refund_reference_idempotency.sql`
+(CREATE OR REPLACE, same signature, no data touched, re-runnable).
+
+### 22.1 The fix
+Replay identity is now (user, amount, reference) with the EXACT stored
+expression `coalesce(nullif(p_reference, ''), p_reason)`: identical
+replays free; user/amount/reference mismatches raise unique_violation
+(409). Backend stub mirrors the rule; new backend test covers
+same-ref-free + different-ref-conflict.
+
+### 22.2 Executed evidence
+- Disposable real PostgreSQL: migrations 0001–0006 apply; all four SQL
+  suites green (incl. T18 same-ref-free + different-ref-conflict).
+- Negative control: new T18 tests run against 0001–0005 WITHOUT 0006 →
+  FAIL ("different reference accepted as replay"), proving detection.
+- Backend canonical 17/17 (incl. new reference-conflict test); website
+  10/10 + tsc + eslint; related-file runs green (114).
+- Full suite not re-run: zero backend/website product-code changes this
+  round (migration + tests + HANDOFF only); last full run 513 + 1
+  pre-existing flake stands.
+
+### 22.3 Explicit statements
+- 0005 IS applied to production (owner-applied, unmodified by me).
+- 0006 is pending owner application (Supabase SQL editor, after 0005; no
+  redeploy needed — no route/signature changes).
+- No production SQL run, no deploy, no installer rebuild this round.
+
+### Roadmap / owner actions (unchanged)
+0006 SQL apply; Cases A/B/C with real credentials; installer rebuild +
+publish after auth passes; Dodo sandbox creds.
+
+⚠ Do NOT re-litigate the canonical UI: see "CANONICAL DESKTOP UI — runtime trace" further down.
+⚠ `gTTS` and `test_media/` are test-only and gitignored — never ship, never add to requirements.
+
+## PREVIOUS SESSION (update 21) — 0005 review flaws (see below)
 0005 remains unapplied to production (never ran there — edits are safe).
 No redesign; no visual work; no deploy; no production SQL.
 
