@@ -386,8 +386,23 @@ def process_webhook(data: dict, event_uid: str = "") -> dict:
             txn_type="purchase", description=f"Dodo purchase {external_id}",
         )
         log.info("dodo: granted %d credits to %s for %s", intended_amount, user_id, external_id)
-        return {"event": event, "created": True, "payment_id": payment_id,
-                "user_id": user_id, "credits": intended_amount if _fulfilled else 0}
+        result = {"event": event, "created": True, "payment_id": payment_id,
+                  "user_id": user_id, "credits": intended_amount if _fulfilled else 0}
+        if product_id == os.getenv("CLPZ_LICENSE_PRODUCT_ID", "clpz-desktop"):
+            try:
+                from licensing.core import create_license
+                lic = create_license(
+                    payment_provider=PROVIDER,
+                    payment_external_id=external_id,
+                    payment_amount_cents=norm["amount_cents"],
+                    payment_currency=norm["currency"],
+                    product_id=product_id,
+                )
+                result["license_code"] = lic["license_code"]
+                result["license_id"] = lic["id"]
+            except Exception as exc:
+                log.warning("dodo: license issuance failed for %s: %s", external_id, exc)
+        return result
 
     if status == "refunded":
         try:

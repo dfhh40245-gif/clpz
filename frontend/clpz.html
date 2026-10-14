@@ -1391,5 +1391,189 @@
     if(!state.user&&!DESKTOP_MODE){$('#user-area').innerHTML=`<button class="quiet-btn" onclick="showAuthModal()" style="font-size:12px">Log in</button>`;}
     updateDashboard();
   </script>
+
+  <!-- ── License Activation ──────────────────────────────────── -->
+  <script>
+  (function(){
+    const LicenseUI = {
+      overlay: null,
+      isActivated: false,
+      licenseInfo: null,
+
+      init() {
+        this.createOverlay();
+        this.checkActivation();
+      },
+
+      createOverlay() {
+        const div = document.createElement('div');
+        div.id = 'license-overlay';
+        div.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(5,5,5,.97);display:flex;align-items:center;justify-content:center;padding:24px;';
+        div.innerHTML = `
+          <div style="max-width:440px;width:100%;text-align:center;">
+            <div style="font-size:40px;margin-bottom:16px;">🎬</div>
+            <h1 style="font-size:28px;font-weight:700;letter-spacing:-.04em;margin-bottom:8px;">Activate CLPZ</h1>
+            <p style="color:var(--muted);font-size:14px;margin-bottom:32px;">Enter your license code to activate CLPZ on this computer. One license, one computer, lifetime access.</p>
+            <div id="license-activation-form">
+              <input id="license-code-input" type="text" placeholder="CLPZ-XXXX-XXXX-XXXX"
+                style="width:100%;padding:14px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);font-size:16px;text-align:center;letter-spacing:.1em;text-transform:uppercase;font-family:ui-monospace,monospace;"
+                maxlength="19" autocomplete="off" />
+              <div id="license-error" style="display:none;color:var(--red);font-size:13px;margin-top:12px;"></div>
+              <div id="license-success" style="display:none;color:var(--green);font-size:13px;margin-top:12px;"></div>
+              <button id="license-activate-btn" onclick="LicenseUI.activate()"
+                style="width:100%;margin-top:16px;padding:14px;border:0;border-radius:12px;background:var(--gold);color:var(--gold-dark);font-size:15px;font-weight:600;cursor:pointer;">
+                Activate
+              </button>
+              <p style="color:var(--quiet);font-size:12px;margin-top:20px;">Don't have a license? <a href="#" onclick="LicenseUI.openPurchase();return false;" style="color:var(--gold);">Purchase CLPZ for $20</a></p>
+            </div>
+            <div id="license-activated-view" style="display:none;">
+              <div style="font-size:48px;margin-bottom:16px;">✓</div>
+              <h2 style="font-size:22px;font-weight:600;margin-bottom:8px;">CLPZ is Activated</h2>
+              <p style="color:var(--muted);font-size:14px;margin-bottom:8px;" id="license-id-display"></p>
+              <p style="color:var(--quiet);font-size:12px;margin-bottom:24px;">Permanent license • This computer • Works offline</p>
+              <button onclick="LicenseUI.closeOverlay()"
+                style="padding:14px 32px;border:0;border-radius:12px;background:var(--gold);color:var(--gold-dark);font-size:15px;font-weight:600;cursor:pointer;">
+                Start Using CLPZ
+              </button>
+            </div>
+            <div id="license-loading" style="display:none;">
+              <div style="font-size:32px;margin-bottom:16px;animation:pulse 1.4s ease infinite;">⏳</div>
+              <p style="color:var(--muted);font-size:14px;">Activating...</p>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(div);
+        this.overlay = div;
+
+        const input = document.getElementById('license-code-input');
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') this.activate();
+        });
+        input.addEventListener('input', (e) => {
+          let v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+          v = v.replace(/^CLPZ/, '');
+          const chunks = [];
+          for (let i = 0; i < v.length && i < 12; i += 3) {
+            chunks.push(v.slice(i, i + 3));
+          }
+          e.target.value = 'CLPZ-' + chunks.join('-');
+        });
+      },
+
+      async checkActivation() {
+        try {
+          const resp = await fetch('/api/license/status', { credentials: 'same-origin' });
+          const data = await resp.json();
+          this.isActivated = data.status === 'active';
+          this.licenseInfo = data;
+        } catch (e) {
+          this.isActivated = false;
+        }
+        if (!this.isActivated) {
+          this.showOverlay();
+        }
+      },
+
+      showOverlay() {
+        if (this.overlay) this.overlay.style.display = 'flex';
+      },
+
+      hideOverlay() {
+        if (this.overlay) this.overlay.style.display = 'none';
+      },
+
+      closeOverlay() {
+        this.hideOverlay();
+        if (typeof updateDashboard === 'function') updateDashboard();
+      },
+
+      openPurchase() {
+        window.open('https://clpzit.vercel.app', '_blank');
+      },
+
+      async activate() {
+        const input = document.getElementById('license-code-input');
+        const errorDiv = document.getElementById('license-error');
+        const successDiv = document.getElementById('license-success');
+        const btn = document.getElementById('license-activate-btn');
+        const code = input.value.trim();
+
+        errorDiv.style.display = 'none';
+        successDiv.style.display = 'none';
+
+        if (!code || code.length < 19) {
+          errorDiv.textContent = 'Please enter a valid license code.';
+          errorDiv.style.display = 'block';
+          return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Activating...';
+        document.getElementById('license-loading').style.display = 'block';
+
+        try {
+          const deviceKey = await this.getDeviceKey();
+          const resp = await fetch('/api/license/activate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ license_code: code, device_public_key: deviceKey }),
+          });
+
+          const data = await resp.json();
+
+          if (resp.ok && data.status === 'active') {
+            this.isActivated = true;
+            this.licenseInfo = data;
+            await this.saveToken(data.activation_token);
+            document.getElementById('license-activation-form').style.display = 'none';
+            document.getElementById('license-activated-view').style.display = 'block';
+            document.getElementById('license-id-display').textContent = 'License: ' + data.license_id;
+            successDiv.style.display = 'none';
+          } else {
+            const err = data.error || {};
+            errorDiv.textContent = err.message || 'Activation failed. Please try again.';
+            errorDiv.style.display = 'block';
+          }
+        } catch (e) {
+          errorDiv.textContent = 'Network error. Please check your connection and try again.';
+          errorDiv.style.display = 'block';
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Activate';
+          document.getElementById('license-loading').style.display = 'none';
+        }
+      },
+
+      async getDeviceKey() {
+        if (this._deviceKey) return this._deviceKey;
+        try {
+          const resp = await fetch('/api/license/device-key', { credentials: 'same-origin' });
+          const data = await resp.json();
+          this._deviceKey = data.public_key;
+          return this._deviceKey;
+        } catch (e) {
+          throw new Error('Failed to get device key');
+        }
+      },
+
+      async saveToken(token) {
+        try {
+          await fetch('/api/license/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ token }),
+          });
+        } catch (e) {
+          console.warn('Token save failed:', e);
+        }
+      }
+    };
+
+    window.LicenseUI = LicenseUI;
+    document.addEventListener('DOMContentLoaded', () => LicenseUI.init());
+  })();
+  </script>
 </body>
 </html>

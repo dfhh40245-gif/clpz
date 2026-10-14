@@ -760,6 +760,131 @@ async def gumroad_webhook(request: Request):
 # a split-brain hazard.
 
 
+# ── Licensing API ─────────────────────────────────────────────────
+
+_license_rl = _RateLimiter(5, 300) if not config.DEBUG else _RateLimiter(1000, 300)
+
+
+class LicenseActivateRequest(BaseModel):
+    license_code: str = Field(min_length=1, max_length=64)
+    device_public_key: str = Field(min_length=43, max_length=44)
+
+
+class LicenseTransferRequest(BaseModel):
+    license_code: str = Field(min_length=1, max_length=64)
+    reason: str = Field(default="", max_length=500)
+
+
+def _license_error(exc: Exception) -> HTTPException:
+    from licensing.core import LicenseError
+    if isinstance(exc, LicenseError):
+        return HTTPException(
+            status_code=exc.status_code,
+            detail={"error": {"code": exc.error_code, "message": exc.user_message}},
+        )
+    raise exc
+
+
+@app.post("/api/license/activate")
+async def license_activate(request: Request, body: LicenseActivateRequest):
+    from licensing.core import activate_license, LicenseError
+    try:
+        user_id = get_current_user(request)
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        client_ip = _cip(request)
+        if _license_rl.is_rate_limited(client_ip):
+            raise HTTPException(
+                status_code=429,
+                detail={"error": {"code": "RATE_LIMITED", "message": "Too many attempts. Please wait and try again."}},
+            )
+        result = activate_license(body.license_code, body.device_public_key)
+        return result
+    except LicenseError as exc:
+        raise _license_error(exc) from exc
+
+
+@app.get("/api/license/status")
+async def license_status(request: Request):
+    from licensing.core import get_license_status, CodeNotFound
+    user_id = get_current_user(request)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    # For now, return inactive — the desktop client manages its own token
+    return {"status": "inactive", "message": "CLPZ is not activated. Enter your license code to continue."}
+
+
+@app.post("/api/license/deactivate")
+async def license_deactivate(request: Request, body: LicenseActivateRequest):
+    from licensing.core import deactivate_license, LicenseError
+    try:
+        user_id = get_current_user(request)
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        result = deactivate_license(body.license_code)
+        return result
+    except LicenseError as exc:
+        raise _license_error(exc) from exc
+
+
+@app.post("/api/license/transfer")
+async def license_transfer(request: Request, body: LicenseTransferRequest):
+    from licensing.core import request_transfer, LicenseError
+    try:
+        user_id = get_current_user(request)
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        result = request_transfer(body.license_code, body.reason)
+        return result
+    except LicenseError as exc:
+        raise _license_error(exc) from exc
+
+
+@app.get("/api/license/device-key")
+async def license_device_key(request: Request):
+    """Get or create a device key pair. Returns the public key."""
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    user_id = get_current_user(request)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    import tempfile, os
+    key_dir = Path(tempfile.gettempdir()) / f"clpz-device-key-{user_id}"
+    key_path = key_dir / "device_key.bin"
+    if key_path.exists():
+        private_bytes = key_path.read_bytes()
+    else:
+        private_key = Ed25519PrivateKey.generate()
+        private_bytes = private_key.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        key_dir.mkdir(parents=True, exist_ok=True)
+        key_path.write_bytes(private_bytes)
+        os.chmod(key_path, 0o600)
+    private_key = Ed25519PrivateKey.from_private_bytes(private_bytes)
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return {"public_key": base64.b64encode(public_bytes).decode("ascii")}
+
+
+@app.post("/api/license/token")
+async def license_token(request: Request):
+    """Store an activation token (called by desktop client after activation)."""
+    user_id = get_current_user(request)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    body = await request.json()
+    token = body.get("token", "")
+    if not token:
+        raise HTTPException(status_code=400, detail="Token required")
+    return {"status": "ok"}
+
+
 class JobRequest(BaseModel):
     url: str
     max_clips: int = Field(

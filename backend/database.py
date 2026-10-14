@@ -219,6 +219,37 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id);
 CREATE INDEX IF NOT EXISTS idx_payments_external ON payments(provider, external_id);
+
+CREATE TABLE IF NOT EXISTS licenses (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL DEFAULT 'clpz-desktop',
+    status TEXT NOT NULL DEFAULT 'unpaid',
+    payment_provider TEXT NOT NULL DEFAULT '',
+    payment_external_id TEXT NOT NULL DEFAULT '',
+    payment_amount_cents INTEGER NOT NULL DEFAULT 0,
+    payment_currency TEXT NOT NULL DEFAULT 'usd',
+    license_code TEXT UNIQUE,
+    device_public_key TEXT,
+    issued_at REAL,
+    activated_at REAL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_licenses_code ON licenses(license_code);
+CREATE INDEX IF NOT EXISTS idx_licenses_payment ON licenses(payment_provider, payment_external_id);
+CREATE INDEX IF NOT EXISTS idx_licenses_status ON licenses(status);
+
+CREATE TABLE IF NOT EXISTS license_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    license_id TEXT NOT NULL REFERENCES licenses(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    device_public_key TEXT,
+    details TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_license_events_license ON license_events(license_id);
+CREATE INDEX IF NOT EXISTS idx_license_events_type ON license_events(event_type);
+CREATE INDEX IF NOT EXISTS idx_license_events_created ON license_events(created_at);
 """
 
 # Lightweight ordered migrations.  ``PRAGMA user_version`` is the applied
@@ -1938,3 +1969,87 @@ def reverse_payment_credits(provider: str, external_id: str, user_id: str,
         )
         _safe_commit(conn)
     return True, new_balance
+
+
+# ── Licensing ─────────────────────────────────────────────────────
+
+def create_license_record(*, license_id: str, product_id: str,
+                          payment_provider: str, payment_external_id: str,
+                          payment_amount_cents: int, payment_currency: str,
+                          license_code: str) -> None:
+    with _write() as conn:
+        now = time.time()
+        conn.execute(
+            "INSERT INTO licenses (id, product_id, payment_provider, payment_external_id,"
+            " payment_amount_cents, payment_currency, license_code, status, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 'paid', ?, ?)",
+            (license_id, product_id, payment_provider, payment_external_id,
+             payment_amount_cents, payment_currency, license_code, now, now),
+        )
+
+
+def get_license(license_id: str) -> dict | None:
+    row = _get_conn().execute(
+        "SELECT * FROM licenses WHERE id = ?", (license_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def get_license_by_code(code: str) -> dict | None:
+    normalized = code.upper().replace("-", "").replace(" ", "")
+    row = _get_conn().execute(
+        "SELECT * FROM licenses WHERE UPPER(REPLACE(license_code, '-', '')) = ?",
+        (normalized,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def get_license_by_payment(provider: str, external_id: str) -> dict | None:
+    row = _get_conn().execute(
+        "SELECT * FROM licenses WHERE payment_provider = ? AND payment_external_id = ?",
+        (provider, external_id),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def bind_license_device(license_id: str, device_public_key: str, *,
+                        now: float | None = None) -> None:
+    ts = now or time.time()
+    with _write() as conn:
+        conn.execute(
+            "UPDATE licenses SET device_public_key = ?, status = 'active',"
+            " activated_at = ?, updated_at = ? WHERE id = ?",
+            (device_public_key, ts, ts, license_id),
+        )
+
+
+def unbind_license_device(license_id: str) -> None:
+    with _write() as conn:
+        conn.execute(
+            "UPDATE licenses SET device_public_key = NULL, status = 'paid',"
+            " updated_at = ? WHERE id = ?",
+            (time.time(), license_id),
+        )
+
+
+def update_license_status(license_id: str, status: str) -> None:
+    with _write() as conn:
+        conn.execute(
+            "UPDATE licenses SET status = ?, updated_at = ? WHERE id = ?",
+            (status, time.time(), license_id),
+        )
+
+
+def log_license_event(license_id: str, event_type: str, *,
+                      device_public_key: str | None = None,
+                      details: dict | str | None = None) -> None:
+    if isinstance(details, dict):
+        details = json.dumps(details)
+    elif details is None:
+        details = "{}"
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO license_events (license_id, event_type, device_public_key, details, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (license_id, event_type, device_public_key, details, time.time()),
+        )

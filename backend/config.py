@@ -145,3 +145,14 @@ CAPTION_FONTS_DIR = str(BASE_DIR / "fonts")
 # Where finished clips are saved when the user clicks Download.
 # Defaults to Videos\CLPZ Clips in the current user's home directory.
 CLIPS_DIR = Path(os.getenv("CLIPFORGE_CLIPS_DIR", str(Path.home() / "Videos" / "CLPZ Clips")))
+
+# ---- Licensing ----
+# Ed25519 signing key (base64-encoded private key) for activation tokens.
+# Server-only. Never commit or expose in API responses.
+LICENSE_SIGNING_KEY = os.getenv("CLPZ_LICENSE_SIGNING_KEY", "")
+# Ed25519 public key (base64) embedded in the desktop app for offline verification.
+LICENSE_PUBLIC_KEY = os.getenv("CLPZ_LICENSE_PUBLIC_KEY", "")
+# Dodo product ID for CLPZ Desktop (the $20 one-time purchase)
+LICENSE_PRODUCT_ID = os.getenv("CLPZ_LICENSE_PRODUCT_ID", "clpz-desktop")
+# Auto-approve device transfers (False = admin approval required)
+LPZ_TRANSFER_AUTO_APPROVE = os.getenv("CLPZ_LICENSE_TRANSFER_AUTO_APPROVE", "1") == "1"
