@@ -1,6 +1,5 @@
-import "./xp.css";
-import XpShowcase from "@/components/xp-showcase";
+import MallowSupportTemplate from "@/components/ui/mallow-support-template";
 
 export default function Home() {
-  return <XpShowcase />;
+  return <MallowSupportTemplate brand="CLPZ" palette="meadow" />;
 }
