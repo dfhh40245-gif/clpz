@@ -1,0 +1,34 @@
+.xp-desktop{position:relative;min-height:100vh;overflow:hidden;background:linear-gradient(180deg,#3a6ea5 0%,#5a9bd5 45%,#87ceeb 70%,#7ec850 85%,#4a9e2f 100%);font-family:"Tahoma","Segoe UI",sans-serif}
+.xp-sky{position:absolute;inset:0;background:radial-gradient(circle at 20% 30%,rgba(255,255,255,.35),transparent 40%),radial-gradient(circle at 80% 20%,rgba(255,255,255,.25),transparent 35%)}
+.xp-hill{position:absolute;left:0;right:0;bottom:0;height:35%;background:linear-gradient(180deg,#7ec850,#4a9e2f);clip-path:polygon(0 100%,0 60%,15% 45%,30% 55%,45% 35%,60% 50%,75% 40%,90% 55%,100% 45%,100% 100%)}
+.xp-clouds span{position:absolute;background:rgba(255,255,255,.7);border-radius:999px;filter:blur(2px);animation:drift 40s linear infinite}
+.xp-clouds .c1{width:120px;height:40px;top:12%;left:10%}
+.xp-clouds .c2{width:160px;height:50px;top:8%;left:55%;animation-duration:55s}
+.xp-clouds .c3{width:100px;height:35px;top:18%;left:35%;animation-duration:48s}
+@keyframes drift{from{transform:translateX(-20vw)}to{transform:translateX(120vw)}}
+.xp-icons{position:absolute;top:20px;left:20px;display:flex;flex-direction:column;gap:18px;z-index:5}
+.xp-icon{width:74px;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:transparent;color:#fff;text-shadow:1px 1px 2px #000;font-size:12px;cursor:pointer}
+.xp-icon span{font-size:30px}
+.xp-window{position:absolute;background:#ece9d8;border:2px solid #0054e3;border-radius:8px 8px 4px 4px;box-shadow:0 8px 24px rgba(0,0,0,.4);display:flex;flex-direction:column;min-width:260px}
+.xp-titlebar{background:linear-gradient(180deg,#0a246a,#3a6ea5);color:#fff;padding:4px 6px;display:flex;justify-content:space-between;align-items:center;cursor:move;border-radius:6px 6px 0 0;font-size:12px;font-weight:bold}
+.xp-buttons button{background:#e81123;color:#fff;border:1px solid #fff;border-radius:3px;width:20px;height:18px;font-size:12px;line-height:1;cursor:pointer}
+.xp-body{padding:10px;overflow:auto;flex:1;color:#000;font-size:13px}
+.xp-body h3{margin:0 0 6px;font-size:16px}
+.xp-body ul{margin:6px 0;padding-left:18px}
+.xp-dropzone{border:2px dashed #7f9db9;padding:24px;text-align:center;background:#fff;margin-bottom:8px}
+.xp-small{font-size:11px;color:#555}
+.xp-row{margin-top:8px}
+.xp-btn{background:linear-gradient(180deg,#fff,#d4d0c8);border:1px solid #7f9db9;padding:4px 10px;border-radius:3px;cursor:pointer;font-size:12px;margin-right:6px}
+.xp-btn:hover{background:#fff}
+.xp-transcript{min-height:60px;background:#fff;border:1px solid #7f9db9;padding:8px;margin-bottom:8px;font-family:monospace}
+.xp-cursor:after{content:"|";animation:blink 1s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+.xp-score{display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #7f9db9;padding:8px;margin-bottom:8px}
+.xp-score strong{font-size:24px;color:#0a246a}
+.xp-clips{list-style:none;padding:0;margin:8px 0}
+.xp-clips li{display:flex;justify-content:space-between;padding:4px 6px;background:#f5f5f5;border:1px solid #ddd;margin-bottom:4px}
+.xp-taskbar{position:fixed;left:0;right:0;bottom:0;height:32px;background:linear-gradient(180deg,#245edb,#1941a5);display:flex;align-items:center;padding:0 4px;z-index:100;gap:4px}
+.xp-start{background:linear-gradient(180deg,#3c8f3c,#2d7d2d);color:#fff;border:1px solid #1a5c1a;border-radius:4px;padding:2px 10px;font-weight:bold;font-size:12px;cursor:pointer}
+.xp-tasks{flex:1;display:flex;gap:4px;overflow:hidden}
+.xp-task{background:linear-gradient(180deg,#3a6ea5,#2a5a8a);color:#fff;border:1px solid #1a3a6a;border-radius:3px;padding:2px 8px;font-size:11px;cursor:pointer;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xp-clock{color:#fff;font-size:12px;padding:0 8px}
