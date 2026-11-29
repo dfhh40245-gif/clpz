@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { Win98Button } from "./win98-button";
 
 type Win = {
   id: string;
@@ -123,7 +124,7 @@ export default function XpShowcase() {
                   <div className="xp-dropzone">Drop video here or paste URL</div>
                   <p className="xp-small">Supports MP4, MOV, MKV, WebM, AVI · up to 2 GB</p>
                   <div className="xp-row">
-                    <button className="xp-btn" onClick={() => reopen("transcribe")}>Create clips</button>
+                    <Win98Button onClick={() => reopen("transcribe")}>Create clips</Win98Button>
                   </div>
                 </div>
               )}
@@ -132,7 +133,7 @@ export default function XpShowcase() {
                   <div className="xp-transcript">
                     <span className="xp-cursor">{typed}</span>
                   </div>
-                  <button className="xp-btn" onClick={typeNext}>Type next</button>
+                  <Win98Button onClick={typeNext}>Type next</Win98Button>
                   <p className="xp-small">Auto-detected language · faster-whisper</p>
                 </div>
               )}
@@ -142,9 +143,9 @@ export default function XpShowcase() {
                     <span>Top clip score</span>
                     <strong>{score}</strong>
                   </div>
-                  <button className="xp-btn" onClick={() => setScore(Math.max(60, score - 3 + Math.round(Math.random() * 6)))}>
+                  <Win98Button onClick={() => setScore(Math.max(60, score - 3 + Math.round(Math.random() * 6)))}>
                     Rescore
-                  </button>
+                  </Win98Button>
                   <ul className="xp-clips">
                     {clips.map((c, i) => (
                       <li key={i}>
@@ -153,8 +154,7 @@ export default function XpShowcase() {
                       </li>
                     ))}
                   </ul>
-                  <button
-                    className="xp-btn"
+                  <Win98Button
                     onClick={() =>
                       setClips((cs) => [
                         ...cs,
@@ -163,7 +163,7 @@ export default function XpShowcase() {
                     }
                   >
                     + Add clip
-                  </button>
+                  </Win98Button>
                 </div>
               )}
             </div>
