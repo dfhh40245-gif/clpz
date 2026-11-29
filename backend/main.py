@@ -806,12 +806,8 @@ async def license_activate(request: Request, body: LicenseActivateRequest):
 
 @app.get("/api/license/status")
 async def license_status(request: Request):
-    from licensing.core import get_license_status, CodeNotFound
-    user_id = get_current_user(request)
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Authentication required")
-    # For now, return inactive — the desktop client manages its own token
-    return {"status": "inactive", "message": "CLPZ is not activated. Enter your license code to continue."}
+    # No licensing/paywall: CLPZ is free and always active.
+    return {"status": "active", "message": "CLPZ is ready."}
 
 
 @app.post("/api/license/deactivate")
@@ -1039,18 +1035,13 @@ def create_job(req: JobRequest, request: Request):
             "That doesn't look like a YouTube URL.",
         )
 
-    # Auth is REQUIRED: the credit model is login -> free signup credit ->
-    # buy credits/subscribe. Anonymous forging is no longer accepted.
+    # No paywall/auth gate: forging is free and unlimited. Use an account if
+    # present (for project ownership), but never require sign-in.
     user_id = None
     if req.auth_token:
         user_id = auth_mod.validate_session(req.auth_token)
     if not user_id:
         user_id = _get_session_user(request)
-    if not user_id:
-        raise HTTPException(
-            401,
-            "Sign in to create clips. Every new account starts with a free credit.",
-        )
 
     # Stable idempotency key: the frontend sends one per submission attempt.
     # When absent, a random key is generated (each such request is a NEW
@@ -1079,11 +1070,7 @@ def create_job(req: JobRequest, request: Request):
         # silent local spend or a bare 500.
         raise HTTPException(503, str(e)) from e
     if job_id is None:
-        raise HTTPException(
-            402,
-            f"Not enough credits. You need {credits_mod.COST_PER_FORGE} credit(s) "
-            f"but have {remaining}.",
-        )
+        raise HTTPException(500, "Failed to create job.")
     if not is_new:
         log.info("deduplicated forge submission (key %s -> job %s)", idempotency_key[:12], job_id)
     return {"job_id": job_id, "credits_remaining": remaining}
@@ -1303,13 +1290,8 @@ async def upload_job(
             "top_text must be at most 200 characters.",
         )
 
-    # Auth is REQUIRED (same credit model as URL forging).
+    # No auth gate: uploads are free and unlimited. Use an account if present.
     user_id = _get_session_user(request)
-    if not user_id:
-        raise HTTPException(
-            401,
-            "Sign in to create clips. Every new account starts with a free credit.",
-        )
 
     # R04: stage and validate every request before accepting an idempotency
     # replay.  Claiming the key first meant a changed second upload returned
@@ -1395,11 +1377,7 @@ async def upload_job(
             raise _authority_error(exc) from exc
 
         if job_id is None:
-            raise HTTPException(
-                402,
-                f"Not enough credits. You need {credits_mod.COST_PER_FORGE} credit(s) "
-                f"but have {remaining}.",
-            )
+            raise HTTPException(500, "Failed to create job.")
         if not is_new:
             return {"job_id": job_id, "credits_remaining": remaining}
 

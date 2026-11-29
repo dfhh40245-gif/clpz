@@ -160,7 +160,7 @@ class TestDesktopMode:
         assert r.status_code == 200
 
     def test_upload_without_auth(self, clean_server):
-        """Upload requires an account now (credit model)."""
+        """Upload works without an account (free local tool)."""
         from jobs import _find_bin
         ffmpeg = _find_bin("ffmpeg")
         test_file = Path(os.path.abspath(".")) / "test_noauth.mp4"
@@ -177,7 +177,7 @@ class TestDesktopMode:
                     files={"file": ("test.mp4", f, "video/mp4")},
                     data={"max_clips": "1"}
                 )
-            assert r.status_code == 401, f"expected 401 sign-in required, got {r.status_code}: {r.text}"
+            assert r.status_code == 200, f"expected 200 anonymous upload, got {r.status_code}: {r.text}"
         finally:
             test_file.unlink(missing_ok=True)
 

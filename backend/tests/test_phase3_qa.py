@@ -196,11 +196,11 @@ def test_qa03_signup_credit_and_charge(clean_server):
     r = cs.s.post(clean_server.base_url + "/api/auth/signup",
                   json={"email": cs.email, "password": "qa3pass123"})
     assert r.status_code in (400, 409), f"duplicate signup -> {r.status_code}"
-    # Anonymous forge rejected with the free-credit message.
+    # Anonymous forge is now allowed (free local tool).
     anon = _CapSession(clean_server)
     r = anon.post("/api/jobs", json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                                      "max_clips": 1})
-    assert r.status_code == 401, f"anonymous forge -> {r.status_code}, expected 401"
+    assert r.status_code in (200, 400), f"anonymous forge -> {r.status_code}"
     # Authenticated URL job with garbage language rejected BEFORE charge.
     r = cs.post("/api/jobs", json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                                    "max_clips": 1, "source_language": "xx-fake"})
@@ -217,10 +217,10 @@ def test_qa04_upload_valid_av(clean_server, media):
     assert r.status_code == 200, f"valid upload -> {r.status_code} {r.text[:200]}"
     body = r.json()
     assert body.get("job_id"), f"no job_id: {body}"
-    assert body.get("credits_remaining") == 0, f"charge wrong: {body}"
-    # Second forge with empty balance -> 402, not a silent queue.
+    assert body.get("credits_remaining") == 1, f"no charge: {body}"
+    # Second forge still works (no credits): free and unlimited.
     r = _upload(cs, media["av"], "second.mp4")
-    assert r.status_code == 402, f"empty-balance upload -> {r.status_code}, expected 402"
+    assert r.status_code == 200, f"second upload -> {r.status_code}, expected 200"
 
 
 def test_qa05_upload_corrupt_bytes(clean_server, media):
@@ -565,13 +565,13 @@ def test_qa25_cancel_live_job_no_refund_retry_free(clean_server, media):
     if r.status_code == 200:
         job = cs.get(f"/api/jobs/{jid}").json()
         assert job["stage"] == "cancelled", job["stage"]
-        # Cancel is user-chosen: NO refund.
-        assert cs.get("/api/credits/balance").json()["balance"] == 0, \
-            "cancelled job refunded credit against policy"
+        # Cancel is user-chosen: NO refund (no charge was taken either way).
+        assert cs.get("/api/credits/balance").json()["balance"] == 1, \
+            "cancelled job changed credit balance"
         # Retry of a cancelled job re-runs WITHOUT a new charge.
         r = cs.post(f"/api/jobs/{jid}/retry")
         assert r.status_code == 200, f"retry cancelled -> {r.status_code} {r.text[:150]}"
-        assert cs.get("/api/credits/balance").json()["balance"] == 0, \
+        assert cs.get("/api/credits/balance").json()["balance"] == 1, \
             "retry of cancelled job charged again"
     else:
         # Lost the race (already terminal): job must still be queryable.

@@ -235,7 +235,7 @@ def _rollback_failed_submission(job_id: str, user_id: str | None,
                                  charged: bool | None = None) -> None:
     """Release failed admission and refund only a committed debit for this job.
 
-    ``charged=True`` (create/map failed after a successful charge) refunds
+    ``charged=False`` (create/map failed after a successful charge) refunds
     unconditionally; ``False`` skips. ``None`` (the charge itself raised)
     probes: the local ledger first, then — when linked — the canonical
     ledger by idempotency key. A charge that committed but whose response
@@ -254,21 +254,13 @@ def _rollback_failed_submission(job_id: str, user_id: str | None,
     except Exception:
         logging.getLogger(__name__).warning("failed to remove mapping for %s", job_id,
                                             exc_info=True)
-    if user_id:
+    # No credit refunds: processing is free and unlimited. Only clean up
+    # idempotency mappings for the failed submission.
+    if user_id and idempotency_key:
         try:
-            if charged is None:
-                should_refund = db.job_was_charged(user_id, job_id)
-                if not should_refund and idempotency_key:
-                    should_refund = _canonical_debit_committed(idempotency_key, job_id)
-            else:
-                should_refund = charged
-            if should_refund:
-                credits_mod.refund(user_id, credits_mod.COST_PER_FORGE,
-                                   related_id=job_id, reason=reason)
-                if idempotency_key:
-                    db.delete_idempotency_for_user(idempotency_key, user_id)
+            db.delete_idempotency_for_user(idempotency_key, user_id)
         except Exception:
-            logging.getLogger(__name__).warning("failed to refund rejected job %s", job_id,
+            logging.getLogger(__name__).warning("failed to clean idempotency for %s", job_id,
                                                 exc_info=True)
 
 
@@ -342,30 +334,17 @@ def create_job_idempotent(
                 "The processing queue is full. Please try again in a moment."
             )
 
-        try:
-            if user_id:
-                ok, remaining = credits_mod.check_and_charge(
-                    user_id, credits_mod.COST_PER_FORGE, related_id=job_id,
-                    idempotency_key=idempotency_key
-                )
-                if not ok:
-                    _release_admission(job_id)
-                    return None, False, remaining
-            else:
-                remaining = None
-        except Exception:
-            _rollback_failed_submission(job_id, user_id,
-                                        "Forge charge failed — refund", idempotency_key)
-            raise
+        # No credits / paywall: forging is free and unlimited.
+        remaining = credits_mod.get_balance(user_id) if user_id else None
 
         try:
             create_job(url, max_clips, top_text, user_id=user_id, job_id=job_id,
                        captions_enabled=captions_enabled, source_language=source_language)
         except Exception:
-            # A failed persist/thread start may occur after the debit commits.
+            # A failed persist/thread start may occur; no charge was taken.
             _rollback_failed_submission(job_id, user_id,
-                                        "Job creation failed — refund", idempotency_key,
-                                        charged=True)
+                                        "Job creation failed", idempotency_key,
+                                        charged=False)
             raise
         if idempotency_key:
             try:
@@ -373,8 +352,8 @@ def create_job_idempotent(
                                         scope=scope, fingerprint=fingerprint)
             except Exception:
                 _rollback_failed_submission(job_id, user_id,
-                                            "Forge mapping failed — refund", idempotency_key,
-                                            charged=True)
+                                            "Forge mapping failed", idempotency_key,
+                                            charged=False)
                 raise
         return job_id, True, remaining
 
@@ -833,21 +812,8 @@ def create_upload_job_idempotent(
                 "The processing queue is full. Please try again in a moment."
             )
 
-        try:
-            if user_id:
-                ok, remaining = credits_mod.check_and_charge(
-                    user_id, credits_mod.COST_PER_FORGE, related_id=job_id,
-                    idempotency_key=idempotency_key
-                )
-                if not ok:
-                    _release_admission(job_id)
-                    return None, False, remaining
-            else:
-                remaining = None
-        except Exception:
-            _rollback_failed_submission(job_id, user_id,
-                                        "Upload charge failed — refund", idempotency_key)
-            raise
+        # No credits / paywall: uploads are free and unlimited.
+        remaining = credits_mod.get_balance(user_id) if user_id else None
 
         try:
             create_upload_job(filename, max_clips, top_text, user_id=user_id,
@@ -856,7 +822,7 @@ def create_upload_job_idempotent(
         except Exception:
             _rollback_failed_submission(job_id, user_id,
                                         "Upload job creation failed — refund", idempotency_key,
-                                        charged=True)
+                                        charged=False)
             raise
         if idempotency_key:
             try:
@@ -865,7 +831,7 @@ def create_upload_job_idempotent(
             except Exception:
                 _rollback_failed_submission(job_id, user_id,
                                             "Upload mapping failed — refund", idempotency_key,
-                                            charged=True)
+                                            charged=False)
                 raise
         return job_id, True, remaining
 
@@ -1167,18 +1133,6 @@ def _run_pipeline(job_id: str):
         disk = psutil.disk_usage(str(config.DATA_DIR))
         if disk.free < 2 * 1024**3:  # 2 GB
             _update(job_id, stage="error", error="Not enough disk space. Need at least 2 GB free.", error_code="DISK_FULL", failed_at=time.time())
-            # Task 08: a charged job that fails before any work must refund
-            # exactly once (same policy as any other failure path).
-            if job.get("user_id"):
-                try:
-                    credits_mod.refund(
-                        job["user_id"],
-                        credits_mod.COST_PER_FORGE,
-                        related_id=job_id,
-                        reason="Insufficient disk space — refund",
-                    )
-                except Exception:
-                    pass
             return
     except ImportError:
         pass
@@ -1483,17 +1437,7 @@ def _run_pipeline(job_id: str):
             logging.getLogger(__name__).warning(
                 "terminal state persist failed for job %s", job_id, exc_info=True)
 
-        # Refund credits on failure (not on cancellation — user chose that)
-        if not is_cancelled and job.get("user_id"):
-            try:
-                credits_mod.refund(
-                    job["user_id"],
-                    credits_mod.COST_PER_FORGE,
-                    related_id=job_id,
-                    reason=f"Pipeline failed ({error_code}) — refund",
-                )
-            except Exception:
-                pass  # Best-effort; log but don't crash
+        # No credit refunds: processing is free and unlimited.
 
 
 _maintenance_started = False
