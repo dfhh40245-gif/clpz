@@ -16,6 +16,7 @@
 // Nothing loads at runtime except the optional fonts and the story photos,
 // which are props and fall back to a painting if they can't load.
 import * as React from "react"
+import { CyberButton } from "./cyber-button"
 
 export type MspScene =
   | "hero"
@@ -1870,28 +1871,23 @@ function Hero({ hero, height }: { hero: NonNullable<MspProps["hero"]>; height: s
               <Icon d="arrow" size={13} />
             </button>
           )}
-          <Title as="h1" text={fill(hero.title || "", brand)} className="msp-h1 msp-rise" id="msp-hero-title" />
-          {hero.text && <p className="msp-lede msp-rise">{fill(hero.text, brand)}</p>}
+          <Title as="h1" text={fill(hero.title || "", brand)} className="msp-h1 msp-rise msp-hero-title-bold" id="msp-hero-title" />
+          {hero.text && <p className="msp-lede msp-rise msp-hero-lede-bold">{fill(hero.text, brand)}</p>}
           <div className="msp-hero-actions msp-rise">
             {hero.primary && (
-              <Button onClick={() => start()} arrow>
+              <CyberButton onClick={() => start()}>
                 {hero.primary}
-              </Button>
+              </CyberButton>
             )}
             {hero.secondary && (
-              <Button variant="ghost" onClick={() => go("ways")}>
+              <CyberButton variant="outline" onClick={() => go("ways")}>
                 {hero.secondary}
-              </Button>
+              </CyberButton>
             )}
           </div>
           {hero.note && <p className="msp-note msp-rise">{hero.note}</p>}
         </div>
-        <div className="msp-hero-art msp-rise" ref={ref}>
-          <Meadow scene="hero" label="A painted meadow: daisies and long grass leaning in the wind" />
-          <Scaled design={wide ? 900 : 400} fit={wide ? 1.0 : 0.86} className="msp-hero-window">
-            <HeroApp tickets={hero.tickets || TICKETS} workspace={hero.workspace || "Fernhill Goods"} agent={hero.agent || "Priya"} live={view.now} narrow={!wide} />
-          </Scaled>
-        </div>
+
       </div>
     </section>
   )
@@ -3149,7 +3145,7 @@ const MSP_CSS = `
 .msp-title{font-family:var(--msp-serif);font-weight:400;font-size:clamp(34px,4.3vw,56px);line-height:1.04;letter-spacing:-.022em;text-wrap:balance;font-optical-sizing:auto}
 .msp-title-a{display:block;color:var(--msp-ink)}
 .msp-title-b{display:block;color:color-mix(in srgb,var(--msp-ink) 52%,var(--msp-paper))}
-.msp-h1{font-size:clamp(42px,4.6vw,66px);line-height:1.01;letter-spacing:-.028em}
+.msp-h1{font-size:clamp(52px,5.4vw,80px);line-height:1.01;letter-spacing:-.028em;font-weight:800}
 .msp-eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--msp-muted);margin-bottom:18px}
 .msp-eyebrow .msp-bud{color:var(--msp-ink)}
 .msp-sub{color:var(--msp-muted);font-size:16px;max-width:520px;margin-top:18px}
@@ -3199,7 +3195,7 @@ const MSP_CSS = `
 .msp-badge{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 10px 0 4px;border-radius:999px;background:var(--msp-card);box-shadow:0 0 0 1px var(--msp-rule);font-size:12.5px;color:var(--msp-muted);margin-bottom:26px;transition:box-shadow .2s}
 .msp-badge:hover{box-shadow:0 0 0 1px color-mix(in srgb,var(--msp-ink) 30%,transparent)}
 .msp-badge b{height:22px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;background:var(--msp-button);color:var(--msp-button-ink);font-weight:500;font-size:11.5px}
-.msp-lede{margin-top:24px;max-width:440px;font-size:16.5px;color:var(--msp-muted)}
+.msp-lede{margin-top:24px;max-width:440px;font-size:20px;color:var(--msp-muted);font-weight:700}
 .msp-hero-actions{display:flex;align-items:center;gap:6px;margin-top:32px;flex-wrap:wrap}
 .msp-note{margin-top:16px;font-size:12.5px;color:var(--msp-muted)}
 .msp-hero-art{position:relative;aspect-ratio:1.12;border-radius:22px;overflow:hidden;box-shadow:var(--msp-shadow)}
