@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { Win98Button } from "./win98-button";
+import AsciiBg from "./ascii-bg";
 
 type Win = {
   id: string;
@@ -70,7 +71,8 @@ export default function XpShowcase() {
 
   return (
     <div className="xp-desktop">
-      <div className="xp-sky" />
+      <AsciiBg />
+      <div className="xp-sky" style={{ opacity: 0.35 }} />
       <div className="xp-hill" />
       <div className="xp-clouds">
         <span className="cloud c1" />
