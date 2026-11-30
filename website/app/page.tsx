@@ -1,5 +1,6 @@
 import AsciiBg from "@/components/ascii-bg";
 import { CyberButton } from "@/components/ui/cyber-button";
+import { StarOnGithub } from "@/components/ui/star-on-github";
 import "./xp.css";
 
 const features = [
@@ -35,11 +36,14 @@ export default function Home() {
       <div style={{ position: "relative", zIndex: 1 }}>
         <header style={{ padding: "24px 40px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontFamily: "monospace", fontWeight: 900, letterSpacing: "0.12em", fontSize: 28 }}>CLPZ</div>
-          <nav style={{ display: "flex", gap: 20, fontSize: 13, color: "#9ca3af" }}>
-            <a href="#features">Features</a>
-            <a href="#how">How it works</a>
-            <a href="/download">Download</a>
-          </nav>
+          <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+            <nav style={{ display: "flex", gap: 20, fontSize: 13, color: "#9ca3af" }}>
+              <a href="#features">Features</a>
+              <a href="#how">How it works</a>
+              <a href="/download">Download</a>
+            </nav>
+            <StarOnGithub />
+          </div>
         </header>
 
         <main style={{ maxWidth: 1100, margin: "0 auto", padding: "60px 24px" }}>

@@ -11,7 +11,7 @@ const variantGlow: Record<string, string> = {
 };
 
 const cyberButtonVariants = cva(
-  "relative inline-flex select-none items-center justify-center whitespace-nowrap bg-transparent font-mono font-bold uppercase tracking-[0.2em] text-foreground outline-none transition-[box-shadow,transform] duration-300 hover:shadow-[0_0_30px_-6px_var(--cyber-glow)] active:translate-y-px focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+  "relative inline-flex select-none items-center justify-center whitespace-nowrap bg-gray-800/50 backdrop-blur font-mono font-bold uppercase tracking-[0.2em] text-foreground outline-none transition-[box-shadow,transform] duration-300 hover:shadow-[0_0_30px_-6px_var(--cyber-glow)] active:translate-y-px focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
