@@ -7,7 +7,7 @@
   <title>CLPZ — Your studio</title>
   <style>
     :root { color-scheme:dark; --bg:#050505; --surface:#121010; --surface-2:#1a1614; --line:#262019; --text:#f5efe5; --muted:#a89e91; --quiet:#6f665c; --accent:#e29742; --accent-soft:rgba(226,151,66,.14); --gold:#e29742; --gold-dark:#14100b; --green:#9db5a0; --red:#f87171; }
-    *{box-sizing:border-box;margin:0;padding:0;} html{min-height:100%;background:var(--bg);}    body{min-width:320px;min-height:100vh;color:var(--text);background:var(--bg);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;}
+    *{box-sizing:border-box;margin:0;padding:0;} html{min-height:100%;background:var(--bg);}    body{min-width:320px;min-height:100vh;color:var(--text);background:var(--bg);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;font-weight:700;-webkit-font-smoothing:antialiased;}
     button,input{font:inherit;} button{cursor:pointer;} button:disabled{cursor:not-allowed;opacity:.5;}
     a{color:inherit;text-decoration:none;} ul{list-style:none;}
 
@@ -525,7 +525,7 @@
     <header class="topbar" id="topbar">
       <a class="brand" href="#dashboard" data-nav="dashboard"><span>CLPZ</span></a>
       <div class="nav-right">
-        <button type="button" class="round-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">☾</button>
+        <!-- theme toggle removed -->
         <div id="user-area"></div>
       </div>
     </header>
