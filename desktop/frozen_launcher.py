@@ -18,6 +18,9 @@ from pathlib import Path
 
 def _base_dir() -> Path:
     if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass).resolve()
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
 
