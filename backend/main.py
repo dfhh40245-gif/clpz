@@ -2241,3 +2241,21 @@ def export_fcpxml(job_id: str, request: Request):
     )
     xml = '<?xml version="1.0" encoding="UTF-8"?><fcpxml version="1.9"><resources/><library><event name="CLPZ"><project name="CLPZ"><sequence>%s</sequence></project></event></library></fcpxml>' % seq
     return {"format": "fcpxml", "content": xml}
+
+
+@app.get("/api/jobs/{job_id}/camera-plan")
+def camera_plan(job_id: str, request: Request):
+    """Return a CPU-only auto-camera cut plan for a job."""
+    job = _check_job_access(job_id, request)
+    try:
+        from pipeline import camera_director
+    except Exception as exc:
+        raise HTTPException(500, "camera director unavailable") from exc
+    job_dir = Path(config.DATA_DIR) / job_id
+    src = None
+    for pth in job_dir.glob("source*"):
+        src = pth
+        break
+    if src is None:
+        raise HTTPException(404, "source video not found")
+    return {"plan": camera_director.analyze(str(src))}
