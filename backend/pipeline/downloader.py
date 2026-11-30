@@ -77,7 +77,8 @@ def _build_env() -> dict:
 
 def _build_base_cmd(cookies_file: Path | None = None) -> list[str]:
     """Build base yt-dlp command."""
-    cmd = [*_ytdlp_command(), "--no-playlist"]
+    cmd = [*_ytdlp_command(), "--no-playlist", "--js-runtimes", "deno",
+           "--extractor-args", "youtube:player_client=web"]
 
     if cookies_file and cookies_file.exists():
         cmd += ["--cookies", str(cookies_file)]
@@ -121,7 +122,8 @@ def _run_ytdlp(
     env = _build_env()
 
     try:
-        proc = proc_mod.run(job_id, cmd, timeout=timeout, env=env)
+        proc = proc_mod.run(job_id, cmd, timeout=timeout, env=env,
+                           creationflags=(subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0))
     except FileNotFoundError as e:
         raise DownloadError(f"Could not find yt-dlp or ffmpeg: {e}")
     except subprocess.TimeoutExpired:
