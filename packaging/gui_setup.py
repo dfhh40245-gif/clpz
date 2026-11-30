@@ -3,7 +3,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-URL = "https://github.com/dfhh40245-gif/clpz/releases/download/v1.0.9/CLPZ.exe"
+URL = "https://github.com/dfhh40245-gif/clpz/releases/download/v1.0.7/CLPZ.exe"
 INSTALL_DIR = Path(os.environ["USERPROFILE"]) / "Desktop" / "CLPZ"
 EXE_PATH = INSTALL_DIR / "CLPZ.exe"
 
