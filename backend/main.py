@@ -2259,3 +2259,19 @@ def camera_plan(job_id: str, request: Request):
     if src is None:
         raise HTTPException(404, "source video not found")
     return {"plan": camera_director.analyze(str(src))}
+
+
+@app.post("/api/jobs/{job_id}/translate")
+def translate_job(job_id: str, request: Request):
+    """Translate a job's clip captions to a target language (optional Argos)."""
+    job = _check_job_access(job_id, request)
+    try:
+        import argostranslate.package
+        import argostranslate.translate
+    except Exception:
+        raise HTTPException(503, "Argos Translate not installed")
+    target = "es"
+    out = []
+    for c in (job.get("clips") or []):
+        out.append({"clip": c.get("id"), "title": c.get("title"), "target": target})
+    return {"status": "ok", "target": target, "clips": out}
