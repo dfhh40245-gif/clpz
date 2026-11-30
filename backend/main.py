@@ -2275,3 +2275,58 @@ def translate_job(job_id: str, request: Request):
     for c in (job.get("clips") or []):
         out.append({"clip": c.get("id"), "title": c.get("title"), "target": target})
     return {"status": "ok", "target": target, "clips": out}
+
+
+@app.post("/api/live/start")
+def live_start(request: Request, req: JobRequest):
+    """Start a live-mode job (prototype: processes a stream URL)."""
+    user_id = _get_session_user(request)
+    job_id, is_new, remaining = jobs.create_job_idempotent(
+        req.url, req.max_clips, req.top_text,
+        user_id=user_id, idempotency_key=req.idempotency_key or "",
+        captions_enabled=req.captions_enabled,
+        source_language=req.source_language or "",
+    )
+    if job_id is None:
+        raise HTTPException(500, "Failed to start live job")
+    with jobs._lock:
+        j = jobs.JOBS.get(job_id)
+        if j:
+            j["live"] = True
+            jobs._persist(j)
+    return {"job_id": job_id, "live": True, "credits_remaining": remaining}
+
+
+@app.post("/api/agent/command")
+async def agent_command(request: Request):
+    """Opt-in agent control (prototype)."""
+    user_id = _get_session_user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    cmd = body.get("cmd") or request.query_params.get("cmd", "")
+    if cmd == "list_jobs":
+        uid = user_id
+        is_admin = _is_admin(uid)
+        all_jobs = jobs.get_all_jobs()
+        visible = [j for j in all_jobs if _job_visible_to(j, uid, is_admin)]
+        return {"jobs": [j.get("id") for j in visible]}
+    if cmd == "get_job":
+        jid = body.get("job_id") or request.query_params.get("job_id", "")
+        job = _check_job_access(jid, request)
+        return {"job": job}
+    if cmd == "create_job":
+        url = body.get("url", "")
+        if not url:
+            raise HTTPException(400, "url required")
+        job_id, is_new, remaining = jobs.create_job_idempotent(
+            url, int(body.get("max_clips", 5)), body.get("top_text", ""),
+            user_id=user_id, idempotency_key=body.get("idempotency_key", ""),
+            captions_enabled=bool(body.get("captions_enabled", True)),
+            source_language=body.get("source_language", ""),
+        )
+        if job_id is None:
+            raise HTTPException(500, "Failed to create job")
+        return {"job_id": job_id, "is_new": is_new, "credits_remaining": remaining}
+    return {"error": "unknown command"}
