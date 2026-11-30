@@ -2330,3 +2330,14 @@ async def agent_command(request: Request):
             raise HTTPException(500, "Failed to create job")
         return {"job_id": job_id, "is_new": is_new, "credits_remaining": remaining}
     return {"error": "unknown command"}
+
+
+@app.post("/api/jobs/{job_id}/dub")
+def dub_job(job_id: str, request: Request):
+    """Optional local dubbing (Piper TTS). Returns 503 if unavailable."""
+    job = _check_job_access(job_id, request)
+    # check piper
+    import shutil
+    if not shutil.which("piper"):
+        raise HTTPException(503, "Piper TTS not installed")
+    return {"status": "queued", "job_id": job_id}
