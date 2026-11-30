@@ -544,96 +544,6 @@
             <h1 class="hero-title">Find the clip<br>inside the <em>video.</em></h1>
             <p class="hero-sub">Transcribed. Cut. Reframed. Captioned.</p>
 
-            <div class="hero-stage">
-              <div class="hero-side-label">From long form<br>to short form</div>
-              <div class="phone" id="hero-phone">
-                <div class="phone-notch"></div>
-                <div class="phone-demo" id="phone-demo">
-                  <svg class="scene" viewBox="0 0 1080 1920" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Creator recording a vertical video with a studio microphone">
-                    <defs>
-                      <radialGradient id="bg" cx="42%" cy="30%" r="90%">
-                        <stop offset="0%" stop-color="#241a12"/><stop offset="45%" stop-color="#120d09"/><stop offset="100%" stop-color="#070605"/>
-                      </radialGradient>
-                      <radialGradient id="key" cx="30%" cy="24%" r="55%">
-                        <stop offset="0%" stop-color="#e29742" stop-opacity=".55"/><stop offset="55%" stop-color="#e29742" stop-opacity=".10"/><stop offset="100%" stop-color="#e29742" stop-opacity="0"/>
-                      </radialGradient>
-                      <linearGradient id="skin" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stop-color="#c98a5e"/><stop offset="42%" stop-color="#a86c44"/><stop offset="100%" stop-color="#5f3c26"/>
-                      </linearGradient>
-                      <linearGradient id="torso" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stop-color="#3a2f27"/><stop offset="30%" stop-color="#241d18"/><stop offset="100%" stop-color="#100c0a"/>
-                      </linearGradient>
-                      <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stop-color="#2a2018"/><stop offset="100%" stop-color="#120c08"/>
-                      </linearGradient>
-                      <radialGradient id="bokeh" cx="50%" cy="50%" r="50%">
-                        <stop offset="0%" stop-color="#f0b877" stop-opacity=".5"/><stop offset="100%" stop-color="#f0b877" stop-opacity="0"/>
-                      </radialGradient>
-                      <radialGradient id="vig" cx="50%" cy="42%" r="72%">
-                        <stop offset="60%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".62"/>
-                      </radialGradient>
-                      <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"/></filter>
-                      <filter id="blur2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
-                    </defs>
-                    <rect width="1080" height="1920" fill="url(#bg)"/>
-                    <g filter="url(#soft)" opacity=".9">
-                      <circle cx="215" cy="300" r="120" fill="url(#bokeh)"/><circle cx="880" cy="250" r="90" fill="url(#bokeh)"/>
-                      <circle cx="960" cy="620" r="70" fill="url(#bokeh)"/><circle cx="120" cy="700" r="60" fill="url(#bokeh)"/>
-                    </g>
-                    <rect width="1080" height="1920" fill="url(#key)"/>
-                    <!-- shoulders / torso -->
-                    <path d="M150 1920 C160 1500 300 1330 540 1330 C780 1330 920 1500 930 1920 Z" fill="url(#torso)"/>
-                    <path d="M150 1920 C160 1500 300 1330 540 1330" fill="none" stroke="#e29742" stroke-opacity=".28" stroke-width="10"/>
-                    <!-- neck -->
-                    <path d="M470 1180 h140 v180 q-70 40 -140 0 Z" fill="#7a4e30"/>
-                    <path d="M470 1180 h140 v60 q-70 40 -140 0 Z" fill="#000" opacity=".28"/>
-                    <!-- head -->
-                    <ellipse cx="540" cy="940" rx="188" ry="222" fill="url(#skin)"/>
-                    <!-- warm side light on face -->
-                    <ellipse cx="430" cy="880" rx="90" ry="150" fill="#f0b877" opacity=".18" filter="url(#blur2)"/>
-                    <!-- jaw shadow -->
-                    <path d="M370 1080 q170 120 340 0 q-40 90 -170 92 q-130 -2 -170 -92Z" fill="#3d2617" opacity=".5"/>
-                    <!-- hair -->
-                    <path d="M352 860 C350 660 470 600 540 600 C610 600 730 660 728 860 C700 760 640 720 540 720 C440 720 380 760 352 860Z" fill="url(#hair)"/>
-                    <!-- brows + eyes (soft, low-contrast) -->
-                    <g fill="#2a1a10" opacity=".8">
-                      <path d="M430 900 q40 -18 84 -6 q-40 6 -84 6Z"/>
-                      <path d="M600 894 q44 -12 84 6 q-44 0 -84 -6Z"/>
-                    </g>
-                    <g fill="#1c1109" opacity=".85"><ellipse cx="472" cy="936" rx="26" ry="16"/><ellipse cx="636" cy="936" rx="26" ry="16"/></g>
-                    <circle cx="464" cy="930" r="6" fill="#fff" opacity=".5"/><circle cx="628" cy="930" r="6" fill="#fff" opacity=".5"/>
-                    <!-- nose + mouth -->
-                    <path d="M548 960 q-16 60 -34 78 q22 16 46 6" fill="none" stroke="#5f3a22" stroke-width="8" stroke-linecap="round" opacity=".6"/>
-                    <path d="M498 1078 q54 34 108 0 q-54 20 -108 0Z" fill="#7c432c" opacity=".85"/>
-                    <!-- headphones -->
-                    <path d="M356 900 C356 690 724 690 724 900" fill="none" stroke="#171310" stroke-width="30" stroke-linecap="round"/>
-                    <path d="M356 900 C356 700 724 700 724 900" fill="none" stroke="#e29742" stroke-opacity=".25" stroke-width="8"/>
-                    <rect x="322" y="880" width="70" height="150" rx="34" fill="#171310"/><rect x="688" y="880" width="70" height="150" rx="34" fill="#171310"/>
-                    <rect x="336" y="900" width="42" height="110" rx="21" fill="#2a231c"/><rect x="702" y="900" width="42" height="110" rx="21" fill="#2a231c"/>
-                    <!-- boom mic from top-right -->
-                    <path d="M1040 300 C900 520 840 720 792 860" fill="none" stroke="#2c2620" stroke-width="16"/>
-                    <g transform="rotate(14 772 965)">
-                      <rect x="722" y="860" width="100" height="210" rx="50" fill="#2a231c"/>
-                      <rect x="738" y="878" width="68" height="176" rx="34" fill="#3a3128"/>
-                      <g stroke="#120d09" stroke-width="4" opacity=".7"><line x1="748" y1="900" x2="796" y2="900"/><line x1="748" y1="930" x2="796" y2="930"/><line x1="748" y1="960" x2="796" y2="960"/><line x1="748" y1="990" x2="796" y2="990"/><line x1="748" y1="1020" x2="796" y2="1020"/></g>
-                      <ellipse cx="700" cy="965" rx="70" ry="120" fill="#0b0907" opacity=".35"/>
-                    </g>
-                    <!-- vignette -->
-                    <rect width="1080" height="1920" fill="url(#vig)"/>
-                  </svg>
-                  <div class="grain"></div>
-                </div>
-                <video id="phone-video" style="display:none" muted playsinline></video>
-                <div class="phone-caption" id="phone-caption">This <b>changed</b> everything</div>
-                <div class="phone-bar"><div class="track"><i id="phone-track"></i></div>
-                  <div class="phone-meta"><span id="phone-time">00:12 / 00:45</span><span>&#9974;</span></div>
-                </div>
-              </div>
-              <div class="hero-steps">
-                <span>Transcribe</span><span>Find moments</span><span>Cut &amp; reframe</span><span>Add captions</span><span>Export</span>
-              </div>
-            </div>
-
             <div class="hero-import">
               <div class="import-prefs">
                 <div class="captions-toggle">
@@ -932,13 +842,7 @@
 
     // ── Auth ──
     async function checkAuth(){
-      // No auth/paywall: CLPZ works locally without sign-in. Try to attach an
-      // account if one is already signed in, but never block the UI.
-      try{const r=await api('/api/auth/me');
-        if(r&&r.user){state.user=r.user;
-          try{const c=await api('/api/credits/balance');state.user.credits=c.balance;state.costPerForge=c.cost_per_forge;}catch(_){}
-          renderUserBadge();return;}
-      }catch(_){}
+      // No auth/paywall: CLPZ works locally without sign-in.
       state.user=null;renderUserBadge();
       return;
     }
@@ -954,9 +858,7 @@
     function renderUserBadge(){
       const a=$('#user-area');
       if(!state.user){
-        a.innerHTML=DESKTOP_MODE
-          ?`<button class="primary" onclick="showSiteAuth()" style="padding:9px 18px;font-size:12px">Sign in</button>`
-          :`<button class="quiet-btn" onclick="showAuthModal()" style="font-size:12px">Log in</button>`;
+        a.innerHTML=`<span style="color:var(--quiet);font-size:12px">CLPZ</span>`;
         return;
       }
       const cr=state.user.credits??state.user.uses_remaining??0;
