@@ -34,7 +34,7 @@ export default function Home() {
       <AsciiBg />
       <div style={{ position: "relative", zIndex: 1 }}>
         <header style={{ padding: "24px 40px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div style={{ fontFamily: "monospace", fontWeight: 800, letterSpacing: "0.1em" }}>CLPZ</div>
+          <div style={{ fontFamily: "monospace", fontWeight: 900, letterSpacing: "0.12em", fontSize: 28 }}>CLPZ</div>
           <nav style={{ display: "flex", gap: 20, fontSize: 13, color: "#9ca3af" }}>
             <a href="#features">Features</a>
             <a href="#how">How it works</a>

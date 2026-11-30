@@ -16,8 +16,11 @@ export default function AsciiBg() {
     const colors = ["#02010A", "#04052E", "#3D2C8D", "#916BBF"];
 
     const resize = () => {
-      canvas.width = canvas.offsetWidth;
-      canvas.height = canvas.offsetHeight;
+      const s = 0.5;
+      canvas.width = Math.max(1, Math.floor(canvas.offsetWidth * s));
+      canvas.height = Math.max(1, Math.floor(canvas.offsetHeight * s));
+      canvas.style.width = "100%";
+      canvas.style.height = "100%";
     };
     resize();
     window.addEventListener("resize", resize);
@@ -26,7 +29,10 @@ export default function AsciiBg() {
     const src = document.createElement("canvas");
     const sctx = src.getContext("2d")!;
 
+    let frame = 0;
     const draw = (t: number) => {
+      frame++;
+      if (frame % 2 !== 0) { raf = requestAnimationFrame(draw); return; }
       const w = canvas.width;
       const h = canvas.height;
       src.width = w;
