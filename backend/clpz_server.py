@@ -25,7 +25,11 @@ def _base_dir() -> Path:
     the exe, use the parent directory (the actual install root).
     """
     if getattr(sys, "frozen", False):
-        base = Path(sys.executable).resolve().parent
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            base = Path(meipass).resolve()
+        else:
+            base = Path(sys.executable).resolve().parent
     else:
         base = Path(__file__).resolve().parent.parent
     if (base / "bin").is_dir():
