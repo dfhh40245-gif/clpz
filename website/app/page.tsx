@@ -57,7 +57,7 @@ export default function Home() {
             </p>
             <div style={{ display: "flex", gap: 16, justifyContent: "center", marginTop: 32, flexWrap: "wrap" }}>
               <CyberButton asChild size="lg">
-                <a href="https://github.com/dfhh40245-gif/clpz/releases/download/v1.0.6/CLPZ.exe">Download for Windows</a>
+                <a href="https://github.com/dfhh40245-gif/clpz/releases/download/v1.0.7/CLPZ.exe">Download for Windows</a>
               </CyberButton>
               <CyberButton variant="outline" size="lg">See how it works</CyberButton>
             </div>
@@ -88,7 +88,7 @@ export default function Home() {
           <section style={{ textAlign: "center", marginBottom: 60 }}>
             <h2 style={{ fontSize: 32, fontWeight: 800, marginBottom: 16 }}>Ready to clip?</h2>
             <CyberButton asChild size="lg">
-              <a href="https://github.com/dfhh40245-gif/clpz/releases/download/v1.0.6/CLPZ.exe">Download the free app</a>
+              <a href="https://github.com/dfhh40245-gif/clpz/releases/download/v1.0.7/CLPZ.exe">Download the free app</a>
             </CyberButton>
           </section>
         </main>
