@@ -2229,3 +2229,15 @@ def list_edit_versions(job_id: str, request: Request):
     if not job:
         raise HTTPException(404, "Job not found.")
     return {"versions": job.get("edit_versions", []), "schema": "clpz.edit.v1"}
+
+
+@app.get("/api/jobs/{job_id}/export/fcpxml")
+def export_fcpxml(job_id: str, request: Request):
+    """Export FCPXML for Final Cut Pro."""
+    job = _check_job_access(job_id, request)
+    clips = job.get("clips") or []
+    seq = "".join(
+        '<clip name="%s" start="%ss" duration="%ss"/>' % (c.get("title","clip"), c.get("start",0), round(c.get("end",0)-c.get("start",0),2)) for c in clips
+    )
+    xml = '<?xml version="1.0" encoding="UTF-8"?><fcpxml version="1.9"><resources/><library><event name="CLPZ"><project name="CLPZ"><sequence>%s</sequence></project></event></library></fcpxml>' % seq
+    return {"format": "fcpxml", "content": xml}
