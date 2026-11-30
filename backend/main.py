@@ -972,7 +972,16 @@ def dashboard():
     The token is placed in a meta tag by the server (never in the URL, never
     in an API response or log) and read by clpz.html's fetch wrapper.
     """
-    return _with_capability(DASHBOARD.read_text(encoding="utf-8"))
+    try:
+        html = DASHBOARD.read_text(encoding="utf-8")
+    except Exception as exc:
+        log.exception("failed to read dashboard: %s", exc)
+        raise
+    try:
+        return _with_capability(html)
+    except Exception as exc:
+        log.exception("failed to inject capability: %s", exc)
+        raise
 
 
 def _with_capability(html: str) -> str:
