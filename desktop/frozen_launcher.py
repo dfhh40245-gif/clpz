@@ -284,10 +284,20 @@ def main() -> None:
     # production site. cloud_identity refuses to run without it.
     env.setdefault("CLPZ_ACCOUNT_URL", "https://clpzit.vercel.app")
 
-    proc = _spawn_server(base, port, env)
-    # Shared holder: the watchdog transfers replacement ownership here and
-    # close/finally tears down whatever handle is current (task 12).
-    proc_holder = [proc]
+    # Frozen single-file build: run the backend in-process instead of spawning
+    # a separate clpz_server.exe, so the app ships as one .exe.
+    if getattr(sys, "frozen", False):
+        def _run_backend():
+            os.environ.update(env)
+            sys.path.insert(0, str(base / "backend"))
+            sys.path.insert(0, str(base / "_internal"))
+            import clpz_server  # noqa
+            clpz_server._prepare_env(port)
+        threading.Thread(target=_run_backend, daemon=True, name="clpz-backend").start()
+        proc_holder = [None]
+    else:
+        proc = _spawn_server(base, port, env)
+        proc_holder = [proc]
 
     try:
         if not _wait_ready(port):
@@ -321,13 +331,14 @@ def main() -> None:
             _stop_process(proc_holder[0])
 
         window.events.closed += on_closed
-        # Watchdog: restart the backend if it crashes while the app is open.
-        threading.Thread(
-            target=_run_watchdog,
-            args=(proc_holder, window, base, port, env, closing),
-            daemon=True,
-            name="clpz-watchdog",
-        ).start()
+        # Watchdog only for spawned-server builds.
+        if not getattr(sys, "frozen", False):
+            threading.Thread(
+                target=_run_watchdog,
+                args=(proc_holder, window, base, port, env, closing),
+                daemon=True,
+                name="clpz-watchdog",
+            ).start()
         webview.start(debug=("--debug" in sys.argv))
     finally:
         closing.set()
