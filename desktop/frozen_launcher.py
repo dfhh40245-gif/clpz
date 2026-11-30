@@ -247,6 +247,13 @@ def _focus_running_app(title: str = "CLPZ") -> bool:
 
 
 def main() -> None:
+    import sys as _sys
+    if "--clpz-transcribe-child" in _sys.argv:
+        base = _base_dir()
+        _sys.path.insert(0, str(base))
+        _sys.path.insert(0, str(base / "backend"))
+        import clpz_server
+        raise SystemExit(clpz_server._run_transcribe_child())
     import threading
     import webview
 
