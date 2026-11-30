@@ -1411,6 +1411,20 @@ def job_status(job_id: str, request: Request):
     return _job_payload(job, backfill=True)
 
 
+@app.get("/api/jobs/{job_id}/export/edl")
+def export_edl(job_id: str, request: Request):
+    """Export an EDL (Edit Decision List) for Premiere/DaVinci/CapCut."""
+    job = _check_job_access(job_id, request)
+    clips = job.get("clips") or []
+    lines = ["TITLE: CLPZ Export", "FCM: NON-DROP FRAME", ""]
+    for i, c in enumerate(clips, 1):
+        s = c.get("start", 0)
+        e = c.get("end", 0)
+        lines.append(f"{i:03d}  AX       V     C        {s:08.2f} {e:08.2f} {s:08.2f} {e:08.2f}")
+        lines.append(f"* FROM CLIP NAME: {c.get('title', 'clip')}")
+    return {"format": "edl", "content": "\\n".join(lines)}
+
+
 @app.post("/api/jobs/{job_id}/caption-config")
 async def set_caption_config(job_id: str, request: Request):
     """Store the caption customization config on the job (task: captions).
