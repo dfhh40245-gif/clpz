@@ -7,7 +7,7 @@
   <title>CLPZ — Your studio</title>
   <style>
     :root { color-scheme:dark; --bg:#050505; --surface:#121010; --surface-2:#1a1614; --line:#262019; --text:#f5efe5; --muted:#a89e91; --quiet:#6f665c; --accent:#e29742; --accent-soft:rgba(226,151,66,.14); --gold:#e29742; --gold-dark:#14100b; --green:#9db5a0; --red:#f87171; }
-    *{box-sizing:border-box;margin:0;padding:0;} html{min-height:100%;background:var(--bg);}    body{min-width:320px;min-height:100vh;color:var(--text);background:var(--bg);font-family:'Inter',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;}
+    *{box-sizing:border-box;margin:0;padding:0;} html{min-height:100%;background:var(--bg);}    body{min-width:320px;min-height:100vh;color:var(--text);background:var(--bg);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;}
     button,input{font:inherit;} button{cursor:pointer;} button:disabled{cursor:not-allowed;opacity:.5;}
     a{color:inherit;text-decoration:none;} ul{list-style:none;}
 
@@ -297,8 +297,9 @@
     .captions-toggle .seg button.on{background:var(--accent-soft);color:var(--accent)}
     .import-prefs{display:inline-flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:center}
     .lang-pick{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
-    .lang-pick select{appearance:none;-webkit-appearance:none;background:transparent;color:var(--text);border:1px solid var(--rail-line);border-radius:999px;font-size:11px;padding:5px 26px 5px 12px;min-height:0;cursor:pointer;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23999' stroke-width='1.5'/></svg>");background-repeat:no-repeat;background-position:right 10px center}
-    .lang-pick select:focus{outline:none;border-color:var(--accent)}
+    .lang-pick select{appearance:none;-webkit-appearance:none;background:rgba(255,255,255,.06);color:var(--text);border:1px solid var(--rail-line);border-radius:8px;font-size:12px;padding:6px 30px 6px 12px;min-height:32px;cursor:pointer;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23e29742' stroke-width='1.5'/></svg>");background-repeat:no-repeat;background-position:right 10px center}
+    .lang-pick select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+    .lang-pick select option{background:#1a1614;color:var(--text)}
     /* URL popover: compact modal, never in the hero flow */
     .url-popover{position:fixed;z-index:60;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.7)}
     .url-popover.show{display:flex}
@@ -634,8 +635,7 @@
       <section class="view" id="view-settings">
         <div class="container">
           <div class="section-head"><div><h2>Settings</h2><p>Your account, captions, and output.</p></div></div>
-          <h3 class="settings-h">Account</h3>
-          <div class="settings-grid" id="settings-account"></div>
+          <!-- Account section removed: no accounts in free local mode. -->
           <h3 class="settings-h">Captions</h3>
           <div class="settings-grid" id="settings-captions"></div>
           <h3 class="settings-h">Output</h3>
@@ -1111,15 +1111,7 @@
 
     // ── Settings ──
     async function loadSettings(){
-      // Account
-      const acct=$('#settings-account');
-      if(state.user){
-        acct.innerHTML=`<div class="setting"><small>Signed in as</small><strong>${esc(state.user.display_name||state.user.email)}</strong></div>
-        <div class="setting"><small>Manage account</small><strong><a href="#" id="open-account-website" style="color:var(--accent)">Open website account</a></strong></div>`;
-        $('#open-account-website').addEventListener('click',e=>{e.preventDefault();window.clpzOpenWebsite&&window.clpzOpenWebsite('/account');});
-      }else{
-        acct.innerHTML=`<div class="setting"><small>Account</small><strong>Not signed in</strong></div>`;
-      }
+      // Account section removed (free local tool, no accounts).
       // Captions
       const capd=$('#settings-captions');
       capd.innerHTML=`
