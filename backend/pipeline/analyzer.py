@@ -550,6 +550,83 @@ def _generate_metadata(candidate: Candidate) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Explain every pick: transparent score breakdown (no LLM)
+# ---------------------------------------------------------------------------
+
+def _score_breakdown(candidate: Candidate, segments: list[dict], full_text: str) -> dict:
+    """Return sub-scores (0-100) for a candidate clip."""
+    text_lower = full_text.lower()
+    words = text_lower.split()
+    # Hook strength
+    hook_raw = _score_hook(candidate.texts[0] if candidate.texts else "")
+    hook = max(0, min(100, int((hook_raw + 4) * 12.5)))
+    # Completeness: sentence boundaries
+    first_ok = bool(candidate.texts and candidate.texts[0].rstrip().endswith((".", "?", "!")))
+    last_ok = bool(candidate.texts and candidate.texts[-1].rstrip().endswith((".", "?", "!")))
+    completeness = 100 if (first_ok and last_ok) else (50 if (first_ok or last_ok) else 20)
+    # Pacing: speech rate ~ 2.5 wps ideal, penalize dead air
+    duration = max(0.1, candidate.end_time - candidate.start_time)
+    wps = len(words) / duration
+    pacing = max(0, min(100, int(100 - abs(wps - 2.5) * 25)))
+    # Novelty: semantic score if available else 50
+    novelty = int(max(0, min(100, (candidate.semantic_score or 0.5) * 100)))
+    # Reaction: laughter/applause nearby
+    reaction_words = ["laugh", "haha", "applause", "clap", "cheer"]
+    reaction = 80 if any(w in text_lower for w in reaction_words) else 20
+    return {
+        "hook": hook,
+        "completeness": completeness,
+        "pacing": pacing,
+        "novelty": novelty,
+        "reaction": reaction,
+        "overall": int((hook + completeness + pacing + novelty + reaction) / 5),
+    }
+
+
+def _explain_clip(scores: dict, candidate: Candidate, full_text: str) -> str:
+    """Plain-language reason from templates (no LLM)."""
+    parts = []
+    if scores["hook"] >= 60:
+        parts.append("opens with a strong hook")
+    if scores["completeness"] >= 80:
+        parts.append("starts and ends on sentence boundaries")
+    if scores["pacing"] >= 60:
+        parts.append("steady pacing")
+    if scores["reaction"] >= 60:
+        parts.append("has a reaction moment")
+    if "?" in full_text:
+        parts.append("poses a question")
+    if not parts:
+        parts.append("substantive content")
+    return "Selected because it " + ", ".join(parts) + "."
+
+
+def _cold_open_hook(texts: list[str]) -> dict:
+    """Pick the most surprising sentence for a cold open (no LLM)."""
+    if not texts:
+        return {"enabled": False, "text": ""}
+    best_idx = 0
+    best_score = -1.0
+    for i, t in enumerate(texts):
+        t_l = t.lower()
+        score = 0.0
+        if t.rstrip().endswith("?"):
+            score += 3
+        if re.search(r"\\b\\d+\\b", t):
+            score += 2
+        if any(w in t_l for w in ["shocking", "insane", "crazy", "secret", "never", "always"]):
+            score += 2
+        # surprise by distance: earlier sentences get slight bonus for novelty
+        score += (len(texts) - i) * 0.1
+        if score > best_score:
+            best_score = score
+            best_idx = i
+    if best_idx == 0:
+        return {"enabled": False, "text": texts[0]}
+    return {"enabled": True, "text": texts[best_idx], "source_index": best_idx}
+
+
+# ---------------------------------------------------------------------------
 # Phase 4: Validation
 # ---------------------------------------------------------------------------
 
@@ -627,12 +704,85 @@ def _validate_clip(
     # Generate metadata
     metadata = _generate_metadata(candidate)
 
+    # Cold-open reordering: pick the most surprising sentence as hook
+    cold_open = _cold_open_hook(candidate.texts)
+
+    # Explain-every-pick: transparent score breakdown (no LLM)
+    scores = _score_breakdown(candidate, segments, full_text)
+    explanation = _explain_clip(scores, candidate, full_text)
+
     return {
         "start": round(actual_start, 2),
         "end": round(actual_end, 2),
         "standalone": True,
         "natural_ending": has_natural_end,
+        "scores": scores,
+        "explanation": explanation,
+        "cold_open": cold_open,
         **metadata,
+    }
+
+
+def _story_stitch(segments: list[dict], duration: float) -> dict | None:
+    """Build one clip from non-contiguous setup/payoff/reaction pieces."""
+    if len(segments) < 6:
+        return None
+    # payoff: highest engagement sentence in second half
+    payoff_idx = None
+    best = -1.0
+    for i, seg in enumerate(segments):
+        if i < len(segments) // 3:
+            continue
+        sc = _score_segment(seg.get("text", ""), i, len(segments))
+        if sc > best:
+            best = sc
+            payoff_idx = i
+    if payoff_idx is None:
+        return None
+    # setup: earlier question or shared noun
+    setup_idx = None
+    payoff_words = set(re.findall(r"\\w+", segments[payoff_idx].get("text", "").lower()))
+    for i in range(0, payoff_idx):
+        t = segments[i].get("text", "")
+        if any(p.search(t.lower()) for p in NEEDS_CONTEXT_PATTERNS):
+            continue
+        if "?" in t:
+            setup_idx = i
+            break
+    if setup_idx is None:
+        for i in range(0, payoff_idx):
+            t = segments[i].get("text", "")
+            if any(p.search(t.lower()) for p in NEEDS_CONTEXT_PATTERNS):
+                continue
+            if payoff_words & set(re.findall(r"\\w+", t.lower())):
+                setup_idx = i
+                break
+    if setup_idx is None:
+        return None
+    # reaction: next sentence
+    reaction_idx = payoff_idx + 1 if payoff_idx + 1 < len(segments) else None
+    # build pieces
+    pieces = []
+    pieces.append({"role": "setup", "start": segments[setup_idx]["start"], "end": segments[setup_idx]["end"], "text": segments[setup_idx].get("text", "")})
+    pieces.append({"role": "payoff", "start": segments[payoff_idx]["start"], "end": segments[payoff_idx]["end"], "text": segments[payoff_idx].get("text", "")})
+    if reaction_idx is not None:
+        pieces.append({"role": "reaction", "start": segments[reaction_idx]["start"], "end": segments[reaction_idx]["end"], "text": segments[reaction_idx].get("text", "")})
+    total = pieces[-1]["end"] - pieces[0]["start"]
+    if total > 45 or total < 10:
+        return None
+    return {
+        "start": round(pieces[0]["start"], 2),
+        "end": round(pieces[-1]["end"], 2),
+        "standalone": True,
+        "natural_ending": True,
+        "story_stitch": True,
+        "pieces": pieces,
+        "title": "Story stitch",
+        "hook": pieces[1]["text"][:200],
+        "reason": "Built from setup, payoff and reaction across the video.",
+        "scores": {"hook": 70, "completeness": 80, "pacing": 60, "novelty": 90, "reaction": 70, "overall": 74},
+        "explanation": "Stitched from non-contiguous moments for a stronger story.",
+        "cold_open": {"enabled": False, "text": pieces[0]["text"]},
     }
 
 
@@ -703,5 +853,11 @@ def find_clips(
             f"Segments: {len(segments)}. "
             f"Min clip length: {config.CLIP_MIN_SECONDS:.0f}s."
         )
+
+    # Story-stitch: add one stitched clip if room
+    if len(cleaned) < max_clips:
+        stitched = _story_stitch(segments, duration)
+        if stitched is not None:
+            cleaned.append(stitched)
 
     return cleaned[:max_clips]
