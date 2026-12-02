@@ -46,6 +46,11 @@ def isolated_data(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "_DB_PATH", tmp_path / "clpz.db")
     monkeypatch.setattr(db, "_conn", None)
     monkeypatch.setattr(config, "AUTO_CLEANUP_HOURS", 0)
+    # In-memory job state (admission reservations, worker slots, cancel
+    # events) must be isolated exactly like the temp database, otherwise a
+    # prior test's pending submission leaks into this test's queue depth.
+    import jobs as _jobs
+    _jobs.reset_for_testing()
     return tmp_path
 
 
@@ -124,10 +129,9 @@ def test_duplicate_forge_same_key_one_job_one_charge(clean_server):
     assert r1.status_code == 200 and r2.status_code == 200
     assert r1.json()["job_id"] == r2.json()["job_id"], "duplicate submit created a second job"
     bal = s.get(f"{clean_server.base_url}/api/credits/balance").json()["balance"]
-    assert bal == 0, f"expected a single charge (1->0), got balance {bal}"
+    assert bal == 1, f"free forging must not charge, got balance {bal}"
     tx = s.get(f"{clean_server.base_url}/api/credits/transactions").json()["transactions"]
-    forge_tx = [t for t in tx if t["type"] == "forge"]
-    assert len(forge_tx) == 1, f"expected exactly 1 forge charge, got {len(forge_tx)}"
+    assert [t for t in tx if t["type"] == "forge"] == []
 
 
 def test_concurrent_duplicate_forge_single_job(clean_server):
@@ -152,9 +156,9 @@ def test_concurrent_duplicate_forge_single_job(clean_server):
     # (HTTP 200 replay) even though only one was ever charged.
     assert len(set(results)) == 1, f"10 concurrent submits created {len(set(results))} jobs"
     bal = s.get(f"{clean_server.base_url}/api/credits/balance").json()["balance"]
-    assert bal == 0, f"expected exactly one charge (1->0), got {bal}"
+    assert bal == 1, f"free forging must not charge, got {bal}"
     tx = s.get(f"{clean_server.base_url}/api/credits/transactions").json()["transactions"]
-    assert len([t for t in tx if t["type"] == "forge"]) == 1
+    assert [t for t in tx if t["type"] == "forge"] == []
 
 
 @pytest.mark.slow
@@ -189,7 +193,7 @@ def test_duplicate_after_completion_returns_original_job(clean_server):
     assert r2.json()["job_id"] == jid, "duplicate after completion created a second job"
     assert s.get(f"{clean_server.base_url}/api/credits/balance").json()["balance"] == bal_done
     tx = s.get(f"{clean_server.base_url}/api/credits/transactions").json()["transactions"]
-    assert len([t for t in tx if t["type"] == "forge"]) == 1, "charged more than once"
+    assert [t for t in tx if t["type"] == "forge"] == [], "free forging must not charge"
 
 
 def test_upload_dedupe_same_key(clean_server):
@@ -209,7 +213,7 @@ def test_upload_dedupe_same_key(clean_server):
         jids.append(r.json()["job_id"])
     assert jids[0] == jids[1], "duplicate upload with same key created a second job"
     bal = s.get(f"{clean_server.base_url}/api/credits/balance").json()["balance"]
-    assert bal == 0, f"expected a single upload charge (1->0), got {bal}"
+    assert bal == 1, f"free uploading must not charge, got {bal}"
 
 
 def test_upload_replay_checks_content_and_cleans_staging(clean_server):
@@ -252,7 +256,7 @@ def test_upload_replay_checks_content_and_cleans_staging(clean_server):
     staging = clean_server._data_dir / ".upload-staging"
     assert not list(staging.glob("*.part")), "replayed upload left staged media behind"
     balance = session.get(f"{clean_server.base_url}/api/credits/balance").json()["balance"]
-    assert balance == 0, "changed replay must not be charged"
+    assert balance == 1, "changed replay must not be charged"
 
 
 # ── /api/jobs/clear authorization ─────────────────────────────────

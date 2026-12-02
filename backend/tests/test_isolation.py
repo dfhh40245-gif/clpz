@@ -76,9 +76,9 @@ class TestJobIsolation:
         assert job_a not in ids_b
         assert job_b not in ids_a
 
-    def test_anonymous_forging_requires_login(self, clean_server):
+    def test_anonymous_forging_allowed_in_free_mode(self, clean_server):
         base = clean_server.base_url
-        # Credit model: forging requires an account (free credit at signup).
+        # Free local mode: forging works without an account or any credits.
         anon = requests.Session()
         r = anon.post(
             f"{base}/api/jobs",
@@ -88,7 +88,7 @@ class TestJobIsolation:
                 "idempotency_key": f"iso_anon_{uuid.uuid4().hex[:8]}",
             },
         )
-        assert r.status_code == 401, r.text
+        assert r.status_code == 200, r.text
         # A signed-in user CAN create the job and sees it in the listing.
         u = _signup(base, _email("viewer"))
         job_id = _create_job(u, base, "authed")

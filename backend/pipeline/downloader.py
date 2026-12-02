@@ -11,9 +11,12 @@ streaming and DASH formats return 403.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
+import re
+import shutil
 import shutil
 import subprocess
 import sys
@@ -77,8 +80,12 @@ def _build_env() -> dict:
 
 def _build_base_cmd(cookies_file: Path | None = None) -> list[str]:
     """Build base yt-dlp command."""
-    cmd = [*_ytdlp_command(), "--no-playlist", "--js-runtimes", "deno",
-           "--extractor-args", "youtube:player_client=web"]
+    cmd = [*_ytdlp_command(), "--no-playlist"]
+    # Deno is optional; forcing it when absent makes yt-dlp drop formats.
+    if shutil.which("deno"):
+        cmd += ["--js-runtimes", "deno"]
+    # The player client is chosen per strategy; forcing web here hides the
+    # DASH video+audio formats most videos expose today.
 
     if cookies_file and cookies_file.exists():
         cmd += ["--cookies", str(cookies_file)]
@@ -161,7 +168,8 @@ def _classify_error(err: str, url: str) -> str:
             "Enable browser authentication and make sure you're "
             "logged into YouTube."
         )
-    if "private" in err_lower or "unavailable" in err_lower:
+    if ("private" in err_lower or "unavailable" in err_lower
+            or "not available" in err_lower or "video does not exist" in err_lower):
         return "This YouTube video is private or unavailable."
     if "age" in err_lower and ("restrict" in err_lower or "sign" in err_lower):
         return (
@@ -291,6 +299,77 @@ def _is_bot_check(err: str) -> bool:
     ])
 
 
+def _video_cache_id(url: str) -> str:
+    """Derive a stable cache key from a YouTube URL."""
+    m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{6,})", url or "")
+    if m:
+        return m.group(1)
+    return hashlib.sha256((url or "").encode()).hexdigest()[:16]
+
+
+def _cache_dir() -> Path:
+    d = config.DATA_DIR / "_yt_cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _cache_hit(url: str, dest_dir: Path) -> dict | None:
+    """Return cached download metadata if a valid cached file exists."""
+    vid = _video_cache_id(url)
+    cache = _cache_dir()
+    meta_path = cache / f"{vid}.json"
+    src_path = None
+    for ext in ("mp4", "mkv", "webm", "m4a"):
+        cand = cache / f"{vid}.{ext}"
+        if cand.exists() and cand.stat().st_size > 0:
+            src_path = cand
+            break
+    if src_path is None or not meta_path.exists():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"source{src_path.suffix}"
+    try:
+        shutil.copyfile(src_path, dest)
+    except Exception:
+        return None
+    try:
+        _verify_download(dest)
+    except Exception:
+        try:
+            dest.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return None
+    return {
+        "path": str(dest),
+        "title": meta.get("title", "Untitled video"),
+        "duration": float(meta.get("duration") or 0.0),
+    }
+
+
+def _cache_store(url: str, result: dict) -> None:
+    """Persist a successful download into the shared cache."""
+    try:
+        src = Path(result["path"])
+        if not src.exists():
+            return
+        vid = _video_cache_id(url)
+        cache = _cache_dir()
+        dest = cache / f"{vid}{src.suffix}"
+        shutil.copyfile(src, dest)
+        (cache / f"{vid}.json").write_text(
+            json.dumps({"title": result.get("title"), "duration": result.get("duration")},
+                       ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
 def download(
     url: str,
     dest_dir: Path,
@@ -307,6 +386,9 @@ def download(
     4. Try DASH with web client (higher quality, may need PO Token)
     """
     dest_dir.mkdir(parents=True, exist_ok=True)
+    cached = _cache_hit(url, dest_dir)
+    if cached is not None:
+        return cached
     out_tmpl = str(dest_dir / "source.%(ext)s")
 
     cookies_file = Path(config.COOKIES_FILE)
@@ -316,6 +398,13 @@ def download(
     # Format 18 is a combined video+audio stream that works via mweb client
     # even when web client is blocked by SABR streaming.
     strategies = [
+        {
+            # Modern YouTube often exposes only DASH video+audio for the
+            # default client; a forced web client then reports "no formats".
+            "name": "best merged",
+            "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+            "client": None,
+        },
         {
             "name": "mweb combined",
             "format": "b[height<=1080][ext=mp4]/b[height<=1080]/b",
@@ -347,6 +436,7 @@ def download(
                 timeout=300,
                 job_id=job_id,
             )
+            _cache_store(url, result)
             return result
 
         except DownloadError as e:
@@ -366,6 +456,7 @@ def download(
                             timeout=300,
                             job_id=job_id,
                         )
+                        _cache_store(url, result)
                         return result
                     except DownloadError:
                         pass

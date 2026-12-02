@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import AsciiBg from "@/components/ascii-bg";
 import { CyberButton } from "@/components/ui/cyber-button";
 import { StarOnGithub } from "@/components/ui/star-on-github";
@@ -14,6 +15,16 @@ const features = [
   ["Local & free", "Everything runs on your machine. No credits, no cloud."],
 ];
 
+const heroCssVars = {
+  "--primary": "#6d4aff",
+  "--secondary": "#a78bfa",
+  "--destructive": "#ef4444",
+  "--foreground": "#e5e7eb",
+  "--background": "#0b0b0d",
+  "--border": "#374151",
+  "--ring": "#6d4aff",
+} as CSSProperties;
+
 export default function Home() {
   return (
     <div
@@ -23,13 +34,7 @@ export default function Home() {
         background: "#0b0b0d",
         position: "relative",
         overflow: "hidden",
-        ["--primary" as any]: "#6d4aff",
-        ["--secondary" as any]: "#a78bfa",
-        ["--destructive" as any]: "#ef4444",
-        ["--foreground" as any]: "#e5e7eb",
-        ["--background" as any]: "#0b0b0d",
-        ["--border" as any]: "#374151",
-        ["--ring" as any]: "#6d4aff",
+        ...heroCssVars,
       }}
     >
       <AsciiBg />

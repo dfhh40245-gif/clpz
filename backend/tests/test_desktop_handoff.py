@@ -261,8 +261,9 @@ def test_h_logout_returns_to_logged_out(client, monkeypatch, _fake_canonical):
     assert client.get("/api/auth/me").status_code == 200
     assert client.post("/api/auth/logout").status_code == 200
     assert client.get("/api/auth/me").status_code == 401
+    # Free local mode: forging no longer requires the account that logged out.
     assert client.post("/api/jobs", json={"url": "https://www.youtube.com/watch?v=x",
-                                          "max_clips": 1}).status_code == 401
+                                          "max_clips": 1}).status_code == 200
 
 
 def test_existing_local_account_is_reused_not_duplicated(client, monkeypatch):

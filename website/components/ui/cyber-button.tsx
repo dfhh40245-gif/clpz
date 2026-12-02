@@ -78,7 +78,7 @@ const CyberButton = React.forwardRef<HTMLButtonElement, CyberButtonProps>(
             style: { ...glow, ...style, ...child.props.style },
             "data-slot": "cyber-button",
             ...props,
-          } as any, <span className="relative z-10 inline-flex items-center gap-2">{child.props.children}</span>)}
+          } as React.HTMLAttributes<HTMLElement>, <span className="relative z-10 inline-flex items-center gap-2">{child.props.children}</span>)}
         </span>
       );
     }

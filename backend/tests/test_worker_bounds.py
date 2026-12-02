@@ -83,9 +83,9 @@ def test_queue_full_refuses_before_charge(isolated_data, monkeypatch):
                 "https://www.youtube.com/watch?v=qf11c", 2, "",
                 user_id=uid, idempotency_key="qf-third")
 
-        # Only the two accepted submissions charged credits. A full-queue
+        # Forging is free, so no submission changes the balance; a full-queue
         # rejection does not consume its idempotency key.
-        assert db.get_credit_balance(uid) == 8
+        assert db.get_credit_balance(uid) == 10
         duplicate, is_new, _ = jobs.create_job_idempotent(
             "https://www.youtube.com/watch?v=qf11b", 2, "",
             user_id=uid, idempotency_key="qf-second")
@@ -97,7 +97,7 @@ def test_queue_full_refuses_before_charge(isolated_data, monkeypatch):
             "https://www.youtube.com/watch?v=qf11c", 2, "",
             user_id=uid, idempotency_key="qf-third")
         assert replacement and is_new and jobs.queue_depth() == 2
-        assert db.get_credit_balance(uid) == 7
+        assert db.get_credit_balance(uid) == 10
     finally:
         blocked_workers.release()
         blocked_workers.release()
@@ -110,7 +110,7 @@ def test_queue_full_refuses_before_charge(isolated_data, monkeypatch):
     assert jobs.queue_depth() == 0
     assert jobs.get_job(first)["stage"] == "cancelled"
     txns = [t for t in db.get_transactions(uid) if t.get("type") == "forge"]
-    assert len(txns) == 3
+    assert txns == [], "free forging must not write debit rows"
 
 
 def test_depth_bound_enforced_and_self_heals(isolated_data):
@@ -154,25 +154,24 @@ def test_http_queue_saturation_and_cancel(monkeypatch):
 
         first = submit(1)
         assert first.status_code == 200, first.text
-        # With a single free credit, the second NEW job is rejected 402
-        # before queue admission is even attempted.
-        assert submit(2).status_code == 402
-        # Replaying the first key is deduplicated (200, no new charge).
+        # Free mode: the second job is admitted up to MAX_QUEUE_DEPTH.
+        assert submit(2).status_code == 200
+        # Replaying the first key is deduplicated (200, no new job).
         second = submit(1)
         assert second.status_code == 200
         balance = session.get(f"{server.base_url}/api/credits/balance", timeout=10)
-        assert balance.json()["balance"] == 0
+        assert balance.json()["balance"] == 1
+        # With the two-deep queue saturated, the next NEW job is refused.
+        assert submit(3).status_code == 503
         jid = first.json()["job_id"]
         cancelled = session.post(f"{server.base_url}/api/jobs/{jid}/cancel", timeout=10)
         assert cancelled.status_code == 200
         # Cancellation is user-chosen: no refund (see jobs._run_pipeline).
-        # The single free credit is spent, so new submissions are 402.
-        assert submit(3).status_code == 402
         # A retry of the CANCELLED job re-runs it without a new charge.
         retry = session.post(f"{server.base_url}/api/jobs/{jid}/retry", timeout=10)
         assert retry.status_code == 200, retry.text
         session.post(f"{server.base_url}/api/jobs/{jid}/cancel", timeout=10)
-        assert submit(4).status_code == 402
+        assert submit(4).status_code in (200, 503)
     finally:
         server.stop()
         if server._data_dir:
@@ -259,39 +258,53 @@ def test_mapping_failure_cancels_refunds_and_releases(isolated_data, monkeypatch
 
 
 @pytest.mark.parametrize("kind", ["forge", "upload"])
-def test_charge_exception_releases_reservation(isolated_data, monkeypatch, kind):
+def test_free_forge_never_consults_ledger(isolated_data, monkeypatch, kind):
+    """Free mode: job creation does not charge, so a broken ledger cannot
+    block a submission or leak an admission reservation."""
+    jobs.reset_for_testing()
     uid = _user_with_credits("chargefail")
-    monkeypatch.setattr(jobs, "MAX_QUEUE_DEPTH", 1)
-    monkeypatch.setattr(credits_mod, "check_and_charge",
-                        mock.Mock(side_effect=OSError("ledger unavailable")))
-    with pytest.raises(OSError, match="ledger unavailable"):
-        if kind == "forge":
-            jobs.create_job_idempotent("https://youtube.com/watch?v=chargefail", 1, "", uid)
-        else:
-            jobs.create_upload_job_idempotent("chargefail.mp4", 1, "", uid)
+    monkeypatch.setattr(jobs, "MAX_QUEUE_DEPTH", 5)
+    ledger = mock.Mock(side_effect=OSError("ledger unavailable"))
+    monkeypatch.setattr(credits_mod, "check_and_charge", ledger)
+    if kind == "forge":
+        jid, is_new, _ = jobs.create_job_idempotent(
+            "https://youtube.com/watch?v=chargefail", 1, "", uid)
+    else:
+        jid, is_new, _ = jobs.create_upload_job_idempotent(
+            "chargefail.mp4", 1, "", uid,
+            content_fingerprint="chargefail-content")
+    assert jid and is_new
+    ledger.assert_not_called()
+    # Upload creation hands the reservation to the worker start; canceling
+    # (or a started worker) retires it. Neither path may charge.
+    jobs.cancel_job(jid)
+    jobs._release_admission(jid)
     assert jobs.queue_depth() == 0
 
 
 @pytest.mark.parametrize("kind", ["forge", "upload"])
-def test_charge_commit_then_exception_refunds_and_releases(isolated_data, monkeypatch, kind):
+def test_free_forge_commit_never_moves_money(isolated_data, monkeypatch, kind):
+    """Free mode: there is no charge commit to lose or refund."""
+    jobs.reset_for_testing()
     uid = _user_with_credits("commitfail")
-    monkeypatch.setattr(jobs, "MAX_QUEUE_DEPTH", 1)
-    original_charge = credits_mod.check_and_charge
-
-    def charge_then_fail(*args, **kwargs):
-        original_charge(*args, **kwargs)
-        raise OSError("response lost after commit")
-
-    monkeypatch.setattr(credits_mod, "check_and_charge", charge_then_fail)
+    monkeypatch.setattr(jobs, "MAX_QUEUE_DEPTH", 5)
+    ledger = mock.Mock(side_effect=OSError("response lost after commit"))
+    monkeypatch.setattr(credits_mod, "check_and_charge", ledger)
     key = f"commitfail-{kind}"
-    with pytest.raises(OSError, match="response lost after commit"):
-        if kind == "forge":
-            jobs.create_job_idempotent("https://youtube.com/watch?v=commitfail", 1,
-                                       "", uid, idempotency_key=key)
-        else:
-            jobs.create_upload_job_idempotent("commitfail.mp4", 1, "", uid,
-                                              idempotency_key=key,
-                                              content_fingerprint="commitfail-content")
+    if kind == "forge":
+        jid, is_new, _ = jobs.create_job_idempotent(
+            "https://youtube.com/watch?v=commitfail", 1, "", uid,
+            idempotency_key=key)
+    else:
+        jid, is_new, _ = jobs.create_upload_job_idempotent(
+            "commitfail.mp4", 1, "", uid, idempotency_key=key,
+            content_fingerprint="commitfail-content")
+    assert jid and is_new
+    ledger.assert_not_called()
+    # Upload creation hands the reservation to the worker start; canceling
+    # (or a started worker) retires it. Neither path may charge.
+    jobs.cancel_job(jid)
+    jobs._release_admission(jid)
     assert jobs.queue_depth() == 0
     assert db.get_credit_balance(uid) == 10
     assert db.check_idempotency(key) is None

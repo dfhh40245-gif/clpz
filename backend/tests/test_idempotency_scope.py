@@ -135,7 +135,7 @@ def test_concurrent_same_key_creates_one_job_one_charge(isolated_data):
     ids = {jid for jid, _ in results}
     assert len(ids) == 1, f"concurrent submits created {len(ids)} jobs"
     assert any(is_new for _, is_new in results), "one submit must be the creator"
-    assert db.get_credit_balance(uid) == 9, "exactly one debit expected"
+    assert db.get_credit_balance(uid) == 10, "free forging takes no debit"
 
 
 def test_mapping_survives_restart(isolated_data):
@@ -193,7 +193,7 @@ def test_upload_replay_after_partial_failure_is_recoverable(isolated_data, monke
         "video.mp4", 1, "", user_id=uid, idempotency_key="up-key",
         content_fingerprint="recoverable-content")
     assert is_new2 and jid2 != jid
-    assert db.get_credit_balance(uid) == 10 - config.COST_PER_FORGE  # charged exactly once now
+    assert db.get_credit_balance(uid) == 10  # free forging never charges
 
 
 def test_content_fingerprint_detects_different_media(isolated_data, tmp_path):

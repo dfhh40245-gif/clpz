@@ -52,7 +52,9 @@ export function NavAuth({ variant = "desktop" }: { variant?: "desktop" | "mobile
       });
       subscription = data.subscription;
     } catch {
-      if (active) setState({ status: "signed-out" });
+      // Defer to a microtask so the effect body never calls setState
+      // synchronously during render (react-hooks/set-state-in-effect).
+      if (active) queueMicrotask(() => setState({ status: "signed-out" }));
     }
     return () => { active = false; subscription?.unsubscribe(); };
   }, []);

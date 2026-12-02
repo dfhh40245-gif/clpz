@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 import requests
 
-from .conftest import TestServer, _free_port
+from .conftest import BACKEND_DIR, TestServer, _free_port
 
 
 @pytest.fixture(scope="module")
@@ -56,7 +56,7 @@ def test_reset_endpoint_blocked_in_debug():
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1",
          "--port", str(port), "--log-level", "error"],
-        cwd=".", env=env,
+        cwd=str(BACKEND_DIR), env=env,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:

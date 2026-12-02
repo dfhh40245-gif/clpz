@@ -84,7 +84,8 @@ class TestCreditBalance:
 
 
 class TestCreditDeduction:
-    def test_successful_deduction(self, gated_server):
+    def test_free_forge_does_not_deduct(self, gated_server):
+        """CLPZ is free and unlimited: an accepted forge never debits."""
         gated_server.clean_db()
         try:
             s = requests.Session()
@@ -97,13 +98,13 @@ class TestCreditDeduction:
                              "idempotency_key": f"ded_{uuid.uuid4().hex[:8]}"})
             assert r.status_code == 200
             r = s.get(f"{gated_server.base_url}/api/credits/balance")
-            assert r.json()["balance"] == 0
+            assert r.json()["balance"] == 1, "free forging must not spend the signup credit"
         finally:
             gated_server.clean_db()
 
-    def test_insufficient_credits(self, gated_server):
-        """Exhaustion must 402 from a KNOWN balance with workers gated off,
-        so no asynchronous refund can race the assertion."""
+    def test_free_forge_allows_repeat_submissions(self, gated_server):
+        """There is no paywall: a second submission is accepted even though
+        the signup credit was never spent and no balance remains above 1."""
         gated_server.clean_db()
         try:
             s = requests.Session()
@@ -120,7 +121,7 @@ class TestCreditDeduction:
             r = s.post(f"{gated_server.base_url}/api/jobs",
                        json={"url": "https://youtube.com/watch?v=over", "max_clips": 1,
                              "idempotency_key": f"poor_over_{uuid.uuid4().hex[:4]}"})
-            assert r.status_code == 402, f"expected 402, got {r.status_code}: {r.text[:200]}"
+            assert r.status_code == 200, f"expected free forge, got {r.status_code}: {r.text[:200]}"
         finally:
             gated_server.clean_db()
 
@@ -141,13 +142,13 @@ class TestIdempotency:
         assert r1.status_code == 200
         assert r2.status_code == 200
         r = s.get(f"{clean_server.base_url}/api/credits/balance")
-        assert r.json()["balance"] == 0
+        assert r.json()["balance"] == 1, "replays and free forges never debit"
 
 
 class TestConcurrentDeduction:
     def test_concurrent_charges_are_safe(self, gated_server):
-        """5 concurrent charges on a known 10-credit balance with workers gated:
-        exactly 5 charges succeed (balance 5) and the ledger shows 5 debits."""
+        """5 concurrent free forges on a known balance all succeed with no
+        debits, since forging is free and unlimited."""
         gated_server.clean_db()
         try:
             s = requests.Session()
@@ -169,10 +170,8 @@ class TestConcurrentDeduction:
                 t.join()
 
             bal = s.get(f"{gated_server.base_url}/api/credits/balance").json()["balance"]
-            assert 0 <= bal <= 1
-            # Exactly the single free credit was consumed.
-            assert bal == 0, f"expected balance 0 after the accepted charge, got {bal}"
-            assert results.count(200) == 1, f"expected exactly 1 accepted job, got {results}"
+            assert bal == 1, f"free forging must not spend the signup credit, got {bal}"
+            assert results.count(200) == 5, f"expected all free jobs accepted, got {results}"
         finally:
             gated_server.clean_db()
 

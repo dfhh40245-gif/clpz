@@ -60,14 +60,14 @@ def test_sec01_capability_gate_logic_production_mode(monkeypatch):
                                     {"host": "evil.example.com"})[0] is False
 
 
-def test_sec01b_debug_server_still_requires_auth(clean_server):
-    """On the debug server the capability is relaxed, but auth is NOT: an
-    anonymous forge must still be 401 (never an accepted job)."""
+def test_sec01b_debug_server_allows_free_anonymous_forge(clean_server):
+    """Free local mode: an anonymous forge is accepted (no paywall), while
+    the account surfaces still require authentication."""
     anon = requests.Session()
     r = anon.post(clean_server.base_url + "/api/jobs",
                   json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                         "max_clips": 1})
-    assert r.status_code == 401, f"anonymous forge -> {r.status_code}"
+    assert r.status_code == 200, f"anonymous free forge -> {r.status_code}"
     r = anon.get(clean_server.base_url + "/api/auth/me")
     assert r.status_code == 401  # server alive, auth boundary intact
 

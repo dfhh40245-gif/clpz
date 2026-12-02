@@ -305,29 +305,33 @@ def test_same_identity_and_balance_both_surfaces(app_client, stub_website):
     assert _local_ledger_rows() == []
 
 
-def test_forge_charges_canonical_once(app_client, stub_website, monkeypatch, tiny_mp4):
+def test_free_forge_never_consumes_canonical_balance(app_client, stub_website, monkeypatch, tiny_mp4):
+    """Free mode: forging is free even on a linked machine, so the canonical
+    balance and the local ledger are both untouched."""
     import jobs as _jobs
     _StubWebsite.balances["canon@example.com"] = 5
     _link(app_client, stub_website)
     monkeypatch.setattr(_jobs, "_run", lambda jid: None)
     monkeypatch.setattr(_jobs, "start_uploaded_job", lambda *a, **k: None)
+    before = _StubWebsite.consume_calls
     files = {"file": ("c.mp4", tiny_mp4, "video/mp4")}
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "canon-forge-1"})
     assert r.status_code == 200, r.text[:200]
-    assert _StubWebsite.balances["canon@example.com"] == 4
+    assert _StubWebsite.balances["canon@example.com"] == 5
+    assert _StubWebsite.consume_calls == before
     assert _local_ledger_rows() == []
-    # Same key replay: no second charge.
+    # Same key replay: still one job, still no charge.
     files = {"file": ("c.mp4", tiny_mp4, "video/mp4")}
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "canon-forge-1"})
     assert r.status_code in (200, 409)
-    assert _StubWebsite.balances["canon@example.com"] == 4
+    assert _StubWebsite.balances["canon@example.com"] == 5
 
 
 def test_canonical_forge_pair_and_concurrent_exact_one(app_client, stub_website, monkeypatch, tiny_mp4):
-    """Sequential 200-then-402 plus true concurrency: N threads, 2 credits,
-    same-distinct keys -> exactly 2 succeed, balance 0, never negative."""
+    """Uploads are free; a direct canonical charge burst is still atomic:
+    N threads against 3 credits -> exactly 3 succeed, balance 0."""
     import jobs as _jobs
     import credits as _credits
     _StubWebsite.balances["canon@example.com"] = 3
@@ -340,8 +344,8 @@ def test_canonical_forge_pair_and_concurrent_exact_one(app_client, stub_website,
     files = {"file": ("s2.mp4", tiny_mp4, "video/mp4")}
     assert app_client.post("/api/jobs/upload", files=files,
                            data={"max_clips": "1", "idempotency_key": "seq-2"}).status_code == 200
-    assert _StubWebsite.balances["canon@example.com"] == 1
-    # True concurrency against the canonical charge path (1 credit left).
+    assert _StubWebsite.balances["canon@example.com"] == 3
+    # True concurrency against the canonical charge path (3 credits left).
     barrier = threading.Barrier(4)
     results = []
 
@@ -357,7 +361,7 @@ def test_canonical_forge_pair_and_concurrent_exact_one(app_client, stub_website,
     [t.start() for t in threads]
     [t.join() for t in threads]
     oks = [r for r in results if isinstance(r, tuple) and r[0]]
-    assert len(oks) == 1, results
+    assert len(oks) == 3, results
     assert _StubWebsite.balances["canon@example.com"] == 0
     assert _local_ledger_rows() == []
 
@@ -381,12 +385,12 @@ def test_retry_free_and_cancel_no_refund(app_client, stub_website, monkeypatch, 
     _jobs._release_admission(jid)
     assert app_client.post(f"/api/jobs/{jid}/retry").status_code == 200
     assert _StubWebsite.consume_calls == before
-    assert _StubWebsite.balances["canon@example.com"] == 2
+    assert _StubWebsite.balances["canon@example.com"] == 3
     # Cancel path records no refund: balance untouched.
     with _jobs._lock:
         _jobs.JOBS[jid]["stage"] = "queued"
     assert app_client.post(f"/api/jobs/{jid}/cancel").status_code == 200
-    assert _StubWebsite.balances["canon@example.com"] == 2
+    assert _StubWebsite.balances["canon@example.com"] == 3
 
 
 def test_offline_fails_closed_without_local_spend(app_client, stub_website, monkeypatch, tiny_mp4):
@@ -524,9 +528,9 @@ def test_unlinked_prefers_local_and_never_touches_website(app_client, stub_websi
     assert calls == []
 
 
-def test_charge_response_lost_refunds_proven_debit(app_client, stub_website, monkeypatch, tiny_mp4):
-    """Committed-but-unconfirmed canonical charge is refunded (never leaked,
-    never blindly granted): the was_charged probe proves the debit first."""
+def test_free_upload_has_no_lost_charge_to_refund(app_client, stub_website, monkeypatch, tiny_mp4):
+    """Free mode never commits a canonical charge, so there is nothing to
+    lose or refund; the balance stays whole through retries."""
     import jobs as _jobs
     _StubWebsite.balances["canon@example.com"] = 4
     _link(app_client, stub_website)
@@ -536,28 +540,20 @@ def test_charge_response_lost_refunds_proven_debit(app_client, stub_website, mon
     files = {"file": ("l.mp4", tiny_mp4, "video/mp4")}
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "lost-1"})
-    assert r.status_code == 503, r.status_code
-    # Proven debit refunded exactly once: balance whole again.
+    assert r.status_code == 200, r.status_code
     assert _StubWebsite.balances["canon@example.com"] == 4
     assert _local_ledger_rows() == []
-    # Retrying the same key for a NEW job id is a conflict (the key is bound
-    # to the original job reference): the user retries via the retry
-    # button (free, no consume call) or a fresh submission. Balance stays
-    # whole and no second debit exists.
-    _StubWebsite.drop_next_consume = False
     files = {"file": ("l.mp4", tiny_mp4, "video/mp4")}
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "lost-1"})
-    assert r.status_code == 409, r.status_code
+    assert r.status_code in (200, 409)
     assert _StubWebsite.balances["canon@example.com"] == 4
-    spends = [t for t in _StubWebsite.ledger if t["kind"] == "spend"]
-    assert len(spends) == 1, spends
+    assert [t for t in _StubWebsite.ledger if t["kind"] == "spend"] == []
 
 
-def test_refunded_debit_resubmit_conflicts(app_client, stub_website, monkeypatch, tiny_mp4):
-    """Refunded key resubmitted for a NEW job id conflicts (the key is bound
-    to the original reference): no free ride, no second debit. The retry
-    button stays the free path (no consume call)."""
+def test_free_upload_never_spends_canonical_balance(app_client, stub_website, monkeypatch, tiny_mp4):
+    """Free mode: uploading never consumes canonical credits, so a pipeline
+    failure has nothing to refund and the balance is untouched."""
     import jobs as _jobs
     _StubWebsite.balances["canon@example.com"] = 2
     _link(app_client, stub_website)
@@ -567,32 +563,16 @@ def test_refunded_debit_resubmit_conflicts(app_client, stub_website, monkeypatch
     r = app_client.post("/api/jobs/upload", files=files,
                         data={"max_clips": "1", "idempotency_key": "void-1"})
     assert r.status_code == 200, r.text[:200]
-    jid = r.json()["job_id"]
-    assert _StubWebsite.balances["canon@example.com"] == 1
-    # Pipeline failure refunds (canonical reversal, keyed to the job).
-    import credits as _credits
-    _credits.refund("canon-local-uid", 1, related_id=jid, reason="pipeline failed")
     assert _StubWebsite.balances["canon@example.com"] == 2
-    # Same submission key for a NEW job id AFTER the local job mapping
-    # lapses (e.g. the 24 h cleanup): 409, money whole, nothing new spent.
-    import database as _db
-    _db.delete_idempotency_jobs_by_job(jid)
-    files = {"file": ("v.mp4", tiny_mp4, "video/mp4")}
-    r = app_client.post("/api/jobs/upload", files=files,
-                        data={"max_clips": "1", "idempotency_key": "void-1"})
-    assert r.status_code == 409, r.status_code
-    assert _StubWebsite.balances["canon@example.com"] == 2
-    spends = [t for t in _StubWebsite.ledger if t["kind"] == "spend"]
-    assert len(spends) == 1, spends
+    assert [t for t in _StubWebsite.ledger if t["kind"] == "spend"] == []
+    assert _local_ledger_rows() == []
 
 
-def test_unproven_charge_never_refunded(app_client, stub_website, monkeypatch, tiny_mp4):
-    """was_charged False (nothing committed) → no refund row, no free money;
-    the later retry still heals via replay."""
+def test_free_forge_moves_no_money_on_either_surface(app_client, stub_website, monkeypatch, tiny_mp4):
+    """Free mode: no canonical spend, no refund row, no local spend."""
     import jobs as _jobs
     _StubWebsite.balances["canon@example.com"] = 4
     _link(app_client, stub_website)
-    assert wa.was_charged("never-committed-key") is None
     refunds_before = [t for t in _StubWebsite.ledger if t["kind"] == "refund"]
     monkeypatch.setattr(_jobs, "_run", lambda jid: None)
     monkeypatch.setattr(_jobs, "start_uploaded_job", lambda *a, **k: None)
@@ -601,7 +581,9 @@ def test_unproven_charge_never_refunded(app_client, stub_website, monkeypatch, t
                         data={"max_clips": "1", "idempotency_key": "clean-1"})
     assert r.status_code == 200, r.text[:200]
     assert [t for t in _StubWebsite.ledger if t["kind"] == "refund"] == refunds_before
-    assert _StubWebsite.balances["canon@example.com"] == 3
+    assert [t for t in _StubWebsite.ledger if t["kind"] == "spend"] == []
+    assert _StubWebsite.balances["canon@example.com"] == 4
+    assert _local_ledger_rows() == []
 
 
 def test_same_key_concurrency_single_debit(app_client, stub_website):

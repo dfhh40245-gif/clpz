@@ -798,8 +798,8 @@
     const DESKTOP_MODE=new URLSearchParams(window.location.search).get('desktop')==='1';
     const WEBSITE='https://clpzit.vercel.app';
     const state={jobId:null,job:null,file:null,poll:null,timerTick:null,timerStartedAt:null,modalClip:null,editorClip:null,captionWords:null,projects:[],user:null,authMode:'signup'};
-    const $=(s,r=document)=>r.querySelector(s);
-    const $$=(s,r=document)=>[...r.querySelectorAll(s)];
+    const $=(s,r=document)=>r?r.querySelector(s):null;
+    const $$=(s,r=document)=>r?[...r.querySelectorAll(s)]:[];
     const visibleStages=[
       {key:'downloading',label:'Downloading',detail:'Fetching source video'},
       {key:'transcribing',label:'Transcribing',detail:'Creating word timestamps'},
@@ -1041,7 +1041,6 @@
 
     // ── Theme toggle (light is secondary; dark is the product default) ──
     function applyTheme(t){document.documentElement.style.colorScheme=t==='light'?'light':'dark';document.body.classList.toggle('light-theme',t==='light');localStorage.setItem('clpz.appTheme',t);}
-    $('#theme-toggle')?.addEventListener('click',()=>{applyTheme(document.body.classList.contains('light-theme')?'dark':'light');});
     try{if(localStorage.getItem('clpz.appTheme')==='light')applyTheme('light');}catch(_){}
 
     // ── Dashboard ──
@@ -1050,7 +1049,7 @@
       // Credits
       try{const c=await api('/api/credits/balance');if(state.user){state.user.credits=c.balance;state.costPerForge=c.cost_per_forge;}renderUserBadge();}catch(_){}
       // Projects & clips (task 19: paginated lightweight summaries)
-      try{const resp=await api('/api/jobs?page=1&per_page=100');const jobs=resp.projects||resp;state.projects=jobs.map(s=>({...s,_summary:true}));const done=jobs.filter(j=>j.stage==='done');const clipCount=done.reduce((n,j)=>n+(j.clip_count||0),0);const recent=jobs.slice(0,3);$('#home-below').style.display=(recent.length||allClipsLater(jobs))?'':'none';
+      try{const resp=await api('/api/jobs?page=1&per_page=100');const jobs=Array.isArray(resp)?resp:(Array.isArray(resp?.projects)?resp.projects:[]);state.projects=jobs.map(s=>({...s,_summary:true}));const done=jobs.filter(j=>j.stage==='done');const clipCount=done.reduce((n,j)=>n+(j.clip_count||0),0);const recent=jobs.slice(0,3);$('#home-below').style.display=(recent.length||allClipsLater(jobs))?'':'none';
         // Recent projects (last 3) — summaries carry clip_count, no clip arrays
         const pg=$('#dash-projects');
         if(recent.length){pg.innerHTML=recent.map(j=>{const count=j.clip_count??0;const title=j.title||(j.input_type==='upload'?'Uploaded video':'YouTube video');return`<button class="project" type="button" data-project="${esc(j.id)}"><div class="project-visual"><span>✂</span><small>${count} clip${count===1?'':'s'}</small></div><div class="project-body"><div><strong>${esc(title)}</strong><small>${esc(formatDate(j.created_at))}</small></div><span>›</span></div></button>`;}).join('');$$('[data-project]',pg).forEach(b=>b.addEventListener('click',async()=>{const s=state.projects.find(p=>p.id===b.dataset.project);if(s){try{const full=await api(`/api/jobs/${s.id}`);const j=_job_payload_shim(full);state.projects=state.projects.map(x=>x.id===s.id?{...x,...j,_summary:false}:x);renderClips(j);showView('clips');}catch(e){toast('Could not open project.');}}}));$('#dash-projects-empty').style.display='none';pg.style.display='';}else{$('#dash-projects-empty').style.display='';pg.style.display='none';}
@@ -1060,9 +1059,7 @@
         if(!allClips.length&&done[0]){try{const full=await api(`/api/jobs/${done[0].id}`);const dj=_job_payload_shim(full);allClips=(dj.clips||[]).filter(c=>c.status==='done').map(c=>({...c,_job:dj})).slice(0,4);}catch(_){}}
         const cg=$('#dash-clips');
         if(allClips.length){cg.innerHTML=allClips.map((clip,i)=>{const dur=durationOf(clip);const thumb=clip.thumbnail_url?`<img src="${esc(clip.thumbnail_url)}" alt="Clip" loading="lazy">`:'';return`<article class="clip-card" style="animation:appear .3s ${i*40}ms both"><button class="clip-media" type="button" data-preview="${clip._job.id}:${clip.index}">${thumb}<span class="clip-overlay"></span><span class="pill gold score">9:16</span><span class="media-meta"><span>9:16</span><span>${dur===null?'—':formatTime(dur)}</span></span></button><div class="clip-info"><div class="clip-title">${esc(clip.title||`Clip ${clip.index+1}`)}</div><div class="clip-time">${formatTime(clip.start)} — ${formatTime(clip.end)}</div><div class="clip-actions"><button class="edit" type="button" data-edit="${clip._job.id}:${clip.index}">Edit</button><a class="download" href="${esc(clip.download_url)}">↓ Download</a></div></div></article>`;}).join('');$$('[data-preview]',cg).forEach(b=>b.addEventListener('click',()=>{const[jid,idx]=b.dataset.preview.split(':');const j=state.projects.find(p=>p.id===jid);if(j){state.job=j;state.jobId=jid;openModal(Number(idx));}}));$$('[data-edit]',cg).forEach(b=>b.addEventListener('click',()=>{const[jid,idx]=b.dataset.edit.split(':');const j=state.projects.find(p=>p.id===jid);if(j){state.job=j;state.jobId=jid;openEditor(Number(idx));}}));$('#dash-clips-empty').style.display='none';cg.style.display='';}else{$('#dash-clips-empty').style.display='';cg.style.display='none';}
-        const newest=allClips[0];
-        if(newest&&document.querySelector('#view-dashboard').classList.contains('active'))showPhoneClip(newest);else showPhoneDemo();
-      }catch(e){console.warn(e);showPhoneDemo();}
+      }catch(e){console.warn(e);}
     }
     function allClipsLater(jobs){return jobs.some(j=>j.clip_count>0);}
 
@@ -1133,7 +1130,7 @@
           ['FFmpeg',d.ffmpeg],['FFprobe',d.ffprobe],['yt-dlp',d.yt_dlp||d['yt-dlp']],
           ['Whisper',d.whisper],['Memory',d.ram_total_gb?`${d.ram_available_gb} / ${d.ram_total_gb} GB free`:'—'],
           ['Disk free',d.disk_free_gb!=null?`${d.disk_free_gb} GB`:'—'],
-          ['CPU cores',d.cpu_count],['Output folder',d.output_dir],
+          ['CPU cores',d.cpu_count],['Editor',d.editor],['Output folder',d.output_dir],
         ].filter(([k,v]) => v !== undefined && v !== null && String(v).length > 0);
         grid.innerHTML=items.map(([k,v])=>`<div class="setting"><small>${esc(k)}</small><strong>${esc(String(v??'—'))}</strong></div>`).join('');
         grid.style.display='';btn.textContent='Hide diagnostics';
@@ -1169,26 +1166,12 @@
       // drifts from the languages the transcription engine actually accepts.
       let langs=[];
       try{const r=await api('/api/languages');langs=r.languages||[];}catch(_){return;}
-      const sel=$('#source-lang');const saved=sourceLangDefault();
+      const sel=$('#source-lang');if(!sel)return;const saved=sourceLangDefault();
       sel.innerHTML='<option value="auto">Auto Detect</option>'+langs.map(l=>`<option value="${esc(l.code)}">${esc(l.name)}</option>`).join('');
       sel.value=langs.some(l=>l.code===saved)?saved:'auto';
       if(sel.value==='auto'&&saved!=='auto')setSourceLang('auto');
     }
     loadLanguages();
-
-    // ── Phone demo / real preview ──
-    function showPhoneDemo(){const v=$('#phone-video');v.pause();v.removeAttribute('src');v.load();v.style.display='none';$('#phone-demo').style.display='';$('#phone-time').textContent='00:12 / 00:45';$('#phone-track').style.width='28%';}
-    function showPhoneClip(clip){
-      const v=$('#phone-video');
-      if(!clip||!clip.download_url){showPhoneDemo();return;}
-      $('#phone-demo').style.display='none';
-      v.src=clip.download_url;v.style.display='';v.muted=true;v.loop=true;v.play().catch(()=>{});
-      const d=durationOf(clip);
-      $('#phone-time').textContent=`00:00 / ${d===null?'00:45':formatTime(d)}`;
-      v.ontimeupdate=()=>{if(!v.duration)return;$('#phone-track').style.width=Math.round(v.currentTime/v.duration*100)+'%';
-        $('#phone-time').textContent=`${formatTime(v.currentTime)} / ${formatTime(v.duration)}`;};
-    }
-    window.addEventListener('pagehide',()=>{const v=$('#phone-video');if(v)v.pause();});
 
     // ── Event listeners ──
     $$('[data-nav]').forEach(el=>el.addEventListener('click',e=>{e.preventDefault();showView(el.dataset.nav);}));
