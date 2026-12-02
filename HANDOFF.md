@@ -1404,7 +1404,7 @@ Run the suite ONLY in foreground SYNC calls: `cd backend && ../.venv/Scripts/pyt
 
 - `backend/caption_config.py` — 7 presets (clean/bold/minimal/subtitle/highlight/creator/boxed),
   5 positions, web→ASS colors, `normalize()` validation.
-- `backend/languages.py` — 18-language registry with RTL flags; `GET /api/languages`.
+- `backend/languages.py` — 15-language registry with RTL flags; `GET /api/languages`.
 - Endpoints in `main.py`: POST `/api/jobs/{id}/caption-config`, caption-words correction,
   `/restyle` (re-render from source with rebuilt ASS — captions are burned at render time, so
   restyle can't run on the already-rendered clip).
