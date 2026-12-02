@@ -19,6 +19,22 @@ import config
 import languages
 
 
+def _move_down(margin_v: int, alignment: int) -> int:
+    """Shift a caption down by ``config.CAPTION_MARGIN_DOWN_PX``.
+
+    ASS margins measure the distance to the nearest edge, so a bottom-anchored
+    caption moves down by *decreasing* its margin and a top-anchored caption by
+    *increasing* it. Middle alignments (4-6) are vertically centred and have no
+    margin to shift.
+    """
+    shift = config.CAPTION_MARGIN_DOWN_PX
+    if alignment in (1, 2, 3):
+        return max(0, margin_v - shift)
+    if alignment in (7, 8, 9):
+        return margin_v + shift
+    return margin_v
+
+
 def _ts(seconds: float) -> str:
     """Format seconds as ASS timestamp H:MM:SS.cc"""
     seconds = max(0.0, seconds)
@@ -44,7 +60,16 @@ def _header(margin_v: int, rtl: bool = False, style: dict | None = None) -> str:
     with HarfBuzz.
     """
     st = style or {}
-    font = st.get("font", config.CAPTION_FONT)
+    # RTL text must name an Arabic-capable family: Inter has no Arabic glyphs,
+    # and libass's Latin bold fallback renders Arabic in logical order (i.e.
+    # visually reversed) instead of applying bidi. Everything else (size,
+    # colours, alignment, margins) still comes from the configured style.
+    font = config.CAPTION_ARABIC_FONT if rtl else st.get("font", config.CAPTION_FONT)
+    top_font = config.CAPTION_ARABIC_FONT if rtl else config.CAPTION_FONT
+    # libass positions each glyph individually once letter spacing is non-zero,
+    # which bypasses its bidi reordering and renders Arabic back-to-front. RTL
+    # lines therefore keep zero spacing; size/weight/colour are untouched.
+    spacing = 0 if rtl else 1.5
     font_size = int(st.get("font_size", config.CAPTION_FONT_SIZE))
     primary = st.get("primary_colour", "&H00FFFFFF")
     outline = st.get("outline_colour", "&H80000000")
@@ -59,8 +84,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{font},{font_size},{primary},{primary},{outline},&H00000000,{bold},0,0,0,100,100,1.5,0,1,2,2,{alignment},0,0,{margin_v},1
-Style: Top,{config.CAPTION_FONT},{config.TOP_TEXT_FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H80000000,&H00000000,-1,0,0,0,100,100,1.5,0,1,2,0,8,0,0,0,1
+Style: Cap,{font},{font_size},{primary},{primary},{outline},&H00000000,{bold},0,0,0,100,100,{spacing},0,1,2,2,{alignment},0,0,{margin_v},1
+Style: Top,{top_font},{config.TOP_TEXT_FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H80000000,&H00000000,-1,0,0,0,100,100,{spacing},0,1,2,0,8,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -166,6 +191,8 @@ def build_ass(
     eff_margin_v = margin_v if margin_v is not None else config.CAPTION_MARGIN_V
     if style:
         eff_margin_v = style.get("margin_v", eff_margin_v)
+    alignment = int(style.get("alignment", 2)) if style else 2
+    eff_margin_v = _move_down(eff_margin_v, alignment)
     lines = [_header(eff_margin_v, rtl=rtl, style=style)]
 
     # Add top text as a permanent subtitle (whole clip duration)

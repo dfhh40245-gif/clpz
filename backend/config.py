@@ -93,6 +93,9 @@ FORCE_SECURE_COOKIES = os.getenv("CLPZ_FORCE_SECURE_COOKIES", "0") == "1"
 # ---- Output video ----
 OUT_WIDTH = 1080
 OUT_HEIGHT = 1920
+# Every caption is nudged down by 0.7% of the frame height (13px at 1080x1920,
+# 7px at 1080p) without touching size, style, timing or alignment.
+CAPTION_MARGIN_DOWN_PX = int(round(OUT_HEIGHT * 0.007))
 # Phase 2 baseline (15s 1080x1920 render): veryfast/crf23 vs medium/crf18
 # → −28% encode time, −29% peak RAM, indistinguishable for social clips
 # (platforms re-encode anyway).
@@ -124,6 +127,11 @@ TOP_TEXT_COLOR = os.getenv("TOP_TEXT_COLOR", "&H00FFFFFF")
 # ---- Caption styling (ASS) ----
 # Inter Bold — bundled locally in backend/fonts/
 CAPTION_FONT = os.getenv("CAPTION_FONT", "Inter")
+# Arabic-capable bold face, also bundled in backend/fonts/. Inter has no
+# Arabic glyphs, and once libass falls back to a Latin bold face it lays the
+# Arabic out in logical (visually reversed) order — so RTL captions always
+# name this family explicitly instead of relying on fallback.
+CAPTION_ARABIC_FONT = os.getenv("CAPTION_ARABIC_FONT", "Noto Sans Arabic")
 CAPTION_FONT_SIZE = int(os.getenv("CAPTION_FONT_SIZE", "72"))
 # No highlight animation — static white text only
 CAPTION_HIGHLIGHT = "&H00FFFFFF"  # white (ASS is BGR)

@@ -415,6 +415,7 @@ def test_qa19_rtl_ass_built_verbatim(tmp_path):
     no manual reversal — LibASS/HarfBuzz shape it)."""
     sys.path.insert(0, str(BACKEND_DIR))
     from pipeline import captions
+    import config
     words = [{"start": 0.0, "end": 1.0, "word": "مرحبا"},
              {"start": 1.0, "end": 2.0, "word": "بالعالم"}]
     out = tmp_path / "rtl.ass"
@@ -422,6 +423,32 @@ def test_qa19_rtl_ass_built_verbatim(tmp_path):
     text = out.read_text(encoding="utf-8")
     assert "مرحبا" in text and "بالعالم" in text, "RTL words missing from ASS"
     assert "ابحرم" not in text, "ASS text was manually reversed!"
+    # The RTL style must name the Arabic face and drop letter spacing: with a
+    # Latin family or non-zero Spacing, libass lays Arabic out in logical
+    # (visually reversed) order instead of shaping it right-to-left.
+    cap = next(l for l in text.splitlines() if l.startswith("Style: Cap"))
+    fields = cap.split(",")
+    assert fields[1] == config.CAPTION_ARABIC_FONT, cap
+    assert fields[13] == "0", f"RTL letter spacing must be 0: {cap}"
+
+
+def test_qa19b_captions_moved_down_by_0_7_percent(tmp_path):
+    """Captions shift down by 0.7% of the frame height, style otherwise intact."""
+    sys.path.insert(0, str(BACKEND_DIR))
+    from pipeline import captions
+    import config
+    words = [{"start": 0.0, "end": 1.0, "word": "hello"}]
+    out = tmp_path / "down.ass"
+    captions.build_ass(words, 0.0, 1.0, out, language="en")
+    cap = next(l for l in out.read_text(encoding="utf-8").splitlines()
+               if l.startswith("Style: Cap"))
+    margin = int(cap.split(",")[21])
+    assert config.CAPTION_MARGIN_DOWN_PX == round(config.OUT_HEIGHT * 0.007)
+    assert margin == config.CAPTION_MARGIN_V - config.CAPTION_MARGIN_DOWN_PX
+    # Latin captions keep their configured font size and letter spacing.
+    fields = cap.split(",")
+    assert fields[1] == config.CAPTION_FONT and fields[2] == str(config.CAPTION_FONT_SIZE)
+    assert fields[13] == "1.5"
 
 
 # ── QA-20 export validation: ffprobe + FULL decode, caps on/off ──────────

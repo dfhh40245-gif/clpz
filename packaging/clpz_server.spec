@@ -66,6 +66,9 @@ a = Analysis(
     datas=[
         # faster-whisper VAD model — PyInstaller does not collect these assets
         (os.path.join(os.path.dirname(faster_whisper.__file__), "assets"), "faster_whisper/assets"),
+        # Caption fonts (Inter + Noto Sans Arabic) — config.CAPTION_FONTS_DIR
+        # points at them, and libass needs an Arabic face to shape RTL text.
+        (str(BACKEND / "fonts"), "fonts"),
     ],
     hiddenimports=hiddenimports,
     hookspath=[],
