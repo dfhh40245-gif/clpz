@@ -3,7 +3,7 @@
 ; Produces: packaging\out\CLPZ-Setup-Windows-x64.exe
 
 #define AppName "CLPZ"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.13"
 #define AppPublisher "CLPZ"
 #define AppExe "CLPZ.exe"
 
