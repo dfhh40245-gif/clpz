@@ -219,22 +219,17 @@ def require_admin(request: Request) -> str:
 
 
 def _check_binaries():
-    import platform
-    import shutil
+    """Fail fast if a required tool is missing, and expose the bundled
+    binaries on PATH for the child processes that need them (yt-dlp shells
+    out to ffmpeg).
 
-    bin_dir = Path(__file__).resolve().parent / "bin"
-    is_windows = platform.system() == "Windows"
-
-    missing = []
-    for b in ("ffmpeg", "ffprobe", "yt-dlp"):
-        # Check PATH first
-        if shutil.which(b):
-            continue
-        # Check backend/bin/ (bundled binaries)
-        exe_name = f"{b}.exe" if is_windows else b
-        if (bin_dir / exe_name).exists():
-            continue
-        missing.append(b)
+    Resolution goes through config.find_tool: an installed build keeps the
+    server in <install>/clpz_server/ and the tools in <install>/bin, so a
+    lookup relative to this file misses them and the app refused to boot.
+    """
+    missing = [
+        b for b in ("ffmpeg", "ffprobe", "yt-dlp") if not config.find_tool(b)
+    ]
 
     if missing:
         raise SystemExit(
@@ -243,6 +238,10 @@ def _check_binaries():
             "winget install Gyan.FFmpeg). yt-dlp: pip install -r "
             "requirements.txt inside the active virtualenv."
         )
+
+    bin_dir = config.tools_bin_dir()
+    if bin_dir is not None:
+        os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
 
 
 app = FastAPI(
@@ -1859,7 +1858,6 @@ def admin_list_jobs(
 def diagnostics():
     """Return system diagnostic information."""
     import platform
-    import shutil
     import psutil
 
     info = {
@@ -1869,7 +1867,7 @@ def diagnostics():
 
     # Binary checks
     for name in ("ffmpeg", "ffprobe", "yt-dlp"):
-        info[name] = "found" if shutil.which(name) else "missing"
+        info[name] = "found" if config.find_tool(name) else "missing"
 
     # Whisper
     try:

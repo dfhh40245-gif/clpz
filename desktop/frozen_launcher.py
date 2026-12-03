@@ -246,6 +246,26 @@ def _focus_running_app(title: str = "CLPZ") -> bool:
         return False
 
 
+def _startup_failure_hint(data_dir: Path, max_lines: int = 12) -> str:
+    """Last lines of the backend log, appended to a startup failure.
+
+    The launcher only knows the backend never answered; the reason (a
+    missing tool, a port clash) is in launcher.log, so quote it in the
+    error instead of hiding it behind "check this file".
+    """
+    try:
+        log_path = Path(data_dir) / "launcher.log"
+        if not log_path.exists():
+            return ""
+        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        tail = [ln for ln in lines if ln.strip()][-max_lines:]
+        if not tail:
+            return ""
+        return "\n\nBackend log (last lines):\n" + "\n".join(tail)
+    except Exception:
+        return ""
+
+
 def main() -> None:
     import sys as _sys
     if "--clpz-transcribe-child" in _sys.argv:
@@ -306,12 +326,17 @@ def main() -> None:
         proc = _spawn_server(base, port, env)
         proc_holder = [proc]
 
+    # Created before the readiness wait: a startup failure raises inside the
+    # try, and the finally block below must not touch an unbound local (that
+    # turned "backend failed to start" into an opaque UnboundLocalError).
+    closing = threading.Event()
     try:
         if not _wait_ready(port):
             raise RuntimeError(
                 "CLPZ backend failed to start. "
                 f"Check {data_dir / 'launcher.log'} and "
                 f"{data_dir / 'logs' / 'clpz_server.log'}"
+                + _startup_failure_hint(data_dir)
             )
 
         window = webview.create_window(
@@ -328,8 +353,6 @@ def main() -> None:
             # api.open_external_browser for account/download links.
             js_api=_browser_api(),
         )
-
-        closing = threading.Event()
 
         def on_closed():
             closing.set()

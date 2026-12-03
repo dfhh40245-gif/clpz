@@ -154,6 +154,54 @@ CAPTION_FONTS_DIR = str(BASE_DIR / "fonts")
 # Defaults to Videos\CLPZ Clips in the current user's home directory.
 CLIPS_DIR = Path(os.getenv("CLIPFORGE_CLIPS_DIR", str(Path.home() / "Videos" / "CLPZ Clips")))
 
+# ---- Bundled tools (ffmpeg / ffprobe / yt-dlp / deno) ----
+# The same binary set lives in different places depending on how the app
+# runs, so every lookup goes through here instead of guessing from
+# __file__ (a frozen server sits in <install>/clpz_server/ while the tools
+# ship in <install>/bin, which is what broke startup on installed builds).
+def _tools_bin_dirs() -> list[Path]:
+    import sys
+    dirs: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        dirs.append(Path(meipass) / "bin")
+    exe = Path(sys.executable).resolve()
+    dirs.append(exe.parent / "bin")          # server exe beside bin/
+    dirs.append(exe.parent.parent / "bin")   # <install>/clpz_server/exe -> <install>/bin
+    dirs.append(BASE_DIR / "bin")            # source checkout: backend/bin
+    dirs.append(BASE_DIR.parent / "bin")     # legacy flat layout
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for d in dirs:
+        if d not in seen:
+            seen.add(d)
+            unique.append(d)
+    return unique
+
+
+def tools_bin_dir() -> Path | None:
+    """First bundled binary directory that exists, else None."""
+    for d in _tools_bin_dirs():
+        if d.is_dir():
+            return d
+    return None
+
+
+def find_tool(name: str) -> str | None:
+    """Absolute path to a bundled tool, else whatever PATH resolves.
+
+    Bundled copies win so the installed app uses the versions it shipped
+    with rather than whatever the machine happens to have.
+    """
+    import shutil
+    import sys
+    exe_name = f"{name}.exe" if sys.platform == "win32" else name
+    for d in _tools_bin_dirs():
+        candidate = d / exe_name
+        if candidate.exists():
+            return str(candidate)
+    return shutil.which(name)
+
 # ---- Licensing ----
 # Ed25519 signing key (base64-encoded private key) for activation tokens.
 # Server-only. Never commit or expose in API responses.

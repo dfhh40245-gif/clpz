@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import platform
 import re
 import shutil
 import shutil
@@ -33,19 +32,13 @@ class DownloadError(RuntimeError):
 
 
 def _find_binary(name: str) -> str:
-    """Locate a bundled binary, falling back to PATH."""
-    is_windows = platform.system() == "Windows"
-    exe_name = f"{name}.exe" if is_windows else name
-
-    bin_dir = Path(__file__).resolve().parent.parent / "bin"
-    candidate = bin_dir / exe_name
-    if candidate.exists():
-        return str(candidate)
-    found = shutil.which(name)
+    """Locate a bundled binary, falling back to PATH (config.find_tool)."""
+    found = config.find_tool(name)
     if found:
         return found
+    hint = config.tools_bin_dir() or (config.BASE_DIR / "bin")
     raise FileNotFoundError(
-        f"{name} not found. Install it or place it in {bin_dir}"
+        f"{name} not found. Install it or place it in {hint}"
     )
 
 
